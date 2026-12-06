@@ -1,0 +1,8 @@
+includeWorkspaceRoot: true
+engineStrict: true
+pmOnFail: error
+saveExact: true
+strictPeerDependencies: true
+autoInstallPeers: false
+allowBuilds: {}
+strictDepBuilds: true

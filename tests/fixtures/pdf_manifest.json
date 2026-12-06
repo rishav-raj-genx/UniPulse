@@ -1,0 +1,12 @@
+[
+  {
+    "doc_id": "SYNTHETIC_NOTICE",
+    "path": "synthetic.pdf",
+    "title": "Synthetic: ingestion fixture",
+    "branch": "CSE_AIML",
+    "semester": 3,
+    "allowed_roles": ["student", "cr", "faculty"],
+    "provenance": "synthetic",
+    "source_url": null
+  }
+]

@@ -1,0 +1,58 @@
+{
+  "institution": "MSOT-HIET",
+  "university": "AKTU",
+  "branch": "CSE_AIML",
+  "semester": 3,
+  "provenance": "synthetic",
+  "courses": [
+    {"course_id": "SYNTH_MATH", "display_name": "Synthetic: Example mathematics", "provenance": "synthetic"},
+    {"course_id": "SYNTH_LAB", "display_name": "Synthetic: Example computing lab", "provenance": "synthetic"},
+    {"course_id": "SYNTH_AI", "display_name": "Synthetic: Example AI concepts", "provenance": "synthetic"}
+  ],
+  "events": [
+    {
+      "event_id": "00000000-0000-4000-8000-000000000101",
+      "branch": "CSE_AIML", "semester": 3, "kind": "class",
+      "title": "Synthetic: Weekly example class",
+      "description": "Fictional timetable for demonstration only; no official schedule or policy claim.",
+      "starts_at": "2030-01-07T04:30:00Z", "ends_at": "2030-01-07T05:30:00Z",
+      "recurrence": {
+        "weekdays": [0, 2], "local_start": "10:00:00", "local_end": "11:00:00",
+        "until": "2030-02-06", "exclusions": [], "timezone": "Asia/Kolkata"
+      },
+      "allowed_roles": ["student", "cr", "faculty"], "provenance": "synthetic", "version": 1
+    },
+    {
+      "event_id": "00000000-0000-4000-8000-000000000102",
+      "branch": "CSE_AIML", "semester": 3, "kind": "exam",
+      "title": "Synthetic: Example exam clash",
+      "description": "Fictional exam overlaps the example lab; no official exam date.",
+      "starts_at": "2030-01-09T04:30:00Z", "ends_at": "2030-01-09T06:30:00Z",
+      "allowed_roles": ["student", "cr", "faculty"], "provenance": "synthetic", "version": 1
+    },
+    {
+      "event_id": "00000000-0000-4000-8000-000000000103",
+      "branch": "CSE_AIML", "semester": 3, "kind": "lab",
+      "title": "Synthetic: Example overlapping lab",
+      "description": "Fictional exam/lab conflict demonstration.",
+      "starts_at": "2030-01-09T05:30:00Z", "ends_at": "2030-01-09T07:30:00Z",
+      "allowed_roles": ["student", "cr", "faculty"], "provenance": "synthetic", "version": 1
+    },
+    {
+      "event_id": "00000000-0000-4000-8000-000000000104",
+      "branch": "CSE_AIML", "semester": 3, "kind": "holiday",
+      "title": "Synthetic: Fictional holiday",
+      "description": "Invented holiday for clash testing; not an institutional holiday or cancellation rule.",
+      "start_date": "2030-01-10", "end_date": "2030-01-11",
+      "allowed_roles": ["student", "cr", "faculty"], "provenance": "synthetic", "version": 1
+    },
+    {
+      "event_id": "00000000-0000-4000-8000-000000000105",
+      "branch": "CSE_AIML", "semester": 3, "kind": "lab",
+      "title": "Synthetic: Lab on fictional holiday",
+      "description": "Fictional holiday/lab conflict; never silently cancel either event.",
+      "starts_at": "2030-01-10T04:30:00Z", "ends_at": "2030-01-10T05:30:00Z",
+      "allowed_roles": ["student", "cr", "faculty"], "provenance": "synthetic", "version": 1
+    }
+  ]
+}

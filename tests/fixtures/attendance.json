@@ -1,0 +1,361 @@
+{
+  "calculation_version": 1,
+  "display_decimal_places": 2,
+  "cases": [
+    {
+      "id": "no_classes",
+      "input": {
+        "classes_held": 0,
+        "classes_attended": 0
+      },
+      "expected": {
+        "current_pct": null,
+        "target_pct": 75.0,
+        "status": "no_classes",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "exact_75",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 30
+      },
+      "expected": {
+        "current_pct": 75.0,
+        "target_pct": 75.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "below_75",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 29
+      },
+      "expected": {
+        "current_pct": 72.5,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 4,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "above_75",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 32
+      },
+      "expected": {
+        "current_pct": 80.0,
+        "target_pct": 75.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 2,
+        "margin_classes": 2,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "zero_attended",
+      "input": {
+        "classes_held": 10,
+        "classes_attended": 0
+      },
+      "expected": {
+        "current_pct": 0.0,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 30,
+        "safe_absences": 0,
+        "margin_classes": -8,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "high_target_recovery",
+      "input": {
+        "classes_held": 1,
+        "classes_attended": 0,
+        "min_required_pct": 99.9
+      },
+      "expected": {
+        "current_pct": 0.0,
+        "target_pct": 99.9,
+        "status": "below",
+        "recovery_classes": 999,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "minimum_target_met",
+      "input": {
+        "classes_held": 100,
+        "classes_attended": 1,
+        "min_required_pct": 1.0
+      },
+      "expected": {
+        "current_pct": 1.0,
+        "target_pct": 1.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "minimum_target_below",
+      "input": {
+        "classes_held": 1,
+        "classes_attended": 0,
+        "min_required_pct": 1.0
+      },
+      "expected": {
+        "current_pct": 0.0,
+        "target_pct": 1.0,
+        "status": "below",
+        "recovery_classes": 1,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "maximum_target_met",
+      "input": {
+        "classes_held": 1000,
+        "classes_attended": 999,
+        "min_required_pct": 99.9
+      },
+      "expected": {
+        "current_pct": 99.9,
+        "target_pct": 99.9,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "three_decimal_met",
+      "input": {
+        "classes_held": 3,
+        "classes_attended": 1,
+        "min_required_pct": 33.333
+      },
+      "expected": {
+        "current_pct": 33.33,
+        "target_pct": 33.333,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "three_decimal_below",
+      "input": {
+        "classes_held": 3,
+        "classes_attended": 1,
+        "min_required_pct": 33.334
+      },
+      "expected": {
+        "current_pct": 33.33,
+        "target_pct": 33.334,
+        "status": "below",
+        "recovery_classes": 1,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "float_recovery_drift",
+      "input": {
+        "classes_held": 18,
+        "classes_attended": 0,
+        "min_required_pct": 28.0
+      },
+      "expected": {
+        "current_pct": 0.0,
+        "target_pct": 28.0,
+        "status": "below",
+        "recovery_classes": 7,
+        "safe_absences": 0,
+        "margin_classes": -6,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "float_margin_drift",
+      "input": {
+        "classes_held": 25,
+        "classes_attended": 7,
+        "min_required_pct": 28.0
+      },
+      "expected": {
+        "current_pct": 28.0,
+        "target_pct": 28.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "float_absence_drift",
+      "input": {
+        "classes_held": 24,
+        "classes_attended": 7,
+        "min_required_pct": 28.0
+      },
+      "expected": {
+        "current_pct": 29.17,
+        "target_pct": 28.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 1,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "rounded_display_below",
+      "input": {
+        "classes_held": 100000,
+        "classes_attended": 74999
+      },
+      "expected": {
+        "current_pct": 75.0,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 4,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "maximum_recovery",
+      "input": {
+        "classes_held": 100000,
+        "classes_attended": 0,
+        "min_required_pct": 99.9
+      },
+      "expected": {
+        "current_pct": 0.0,
+        "target_pct": 99.9,
+        "status": "below",
+        "recovery_classes": 99900000,
+        "safe_absences": 0,
+        "margin_classes": -99900,
+        "calculation_version": 1
+      }
+    }
+  ],
+  "scenario_cases": [
+    {
+      "id": "recovery_scenario",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 29,
+        "future_attended": 4
+      },
+      "expected": {
+        "current_pct": 75.0,
+        "target_pct": 75.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "mixed_future",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 30,
+        "future_attended": 2,
+        "future_missed": 2
+      },
+      "expected": {
+        "current_pct": 72.73,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 4,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "future_from_zero",
+      "input": {
+        "classes_held": 0,
+        "classes_attended": 0,
+        "future_attended": 1,
+        "future_missed": 1
+      },
+      "expected": {
+        "current_pct": 50.0,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 2,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "safe_missed_scenario",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 32,
+        "future_missed": 2
+      },
+      "expected": {
+        "current_pct": 76.19,
+        "target_pct": 75.0,
+        "status": "met",
+        "recovery_classes": 0,
+        "safe_absences": 0,
+        "margin_classes": 0,
+        "calculation_version": 1
+      }
+    },
+    {
+      "id": "excess_missed_scenario",
+      "input": {
+        "classes_held": 40,
+        "classes_attended": 32,
+        "future_missed": 3
+      },
+      "expected": {
+        "current_pct": 74.42,
+        "target_pct": 75.0,
+        "status": "below",
+        "recovery_classes": 1,
+        "safe_absences": 0,
+        "margin_classes": -1,
+        "calculation_version": 1
+      }
+    }
+  ]
+}

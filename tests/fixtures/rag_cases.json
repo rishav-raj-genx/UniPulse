@@ -1,0 +1,262 @@
+[
+  {
+    "id": "uncited-number",
+    "text": "The target is 75%.",
+    "valid": false
+  },
+  {
+    "id": "uncited-date",
+    "text": "The deadline is 2026-12-06.",
+    "valid": false
+  },
+  {
+    "id": "uncited-policy",
+    "text": "Attendance is compulsory.",
+    "valid": false
+  },
+  {
+    "id": "empty",
+    "text": "",
+    "valid": false
+  },
+  {
+    "id": "only-tag",
+    "text": "[DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "earlier-sentence",
+    "text": "The target is 75%. The date is tomorrow. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "earlier-unicode",
+    "text": "Claim。 Other claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "foreign",
+    "text": "Policy applies. [FOREIGN:p.1]",
+    "valid": false
+  },
+  {
+    "id": "page-zero",
+    "text": "Claim. [DOC_A:p.0]",
+    "valid": false
+  },
+  {
+    "id": "wrong-page",
+    "text": "Claim. [DOC_A:p.2]",
+    "valid": false
+  },
+  {
+    "id": "leading-zero",
+    "text": "Claim. [DOC_A:p.01]",
+    "valid": false
+  },
+  {
+    "id": "fake-id",
+    "text": "Claim. [doc_a:p.1]",
+    "valid": false
+  },
+  {
+    "id": "claim-after",
+    "text": "Claim. [DOC_A:p.1] Another claim.",
+    "valid": false
+  },
+  {
+    "id": "inline-tag",
+    "text": "Claim [DOC_A:p.1] continued. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "fence",
+    "text": "```\nClaim. [DOC_A:p.1]\n```",
+    "valid": false
+  },
+  {
+    "id": "fenced-tag",
+    "text": "Claim. `[DOC_A:p.1]`",
+    "valid": false
+  },
+  {
+    "id": "heading",
+    "text": "# Policy. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "html",
+    "text": "<b>Policy.</b> [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "bullet",
+    "text": "- Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "number-bullet",
+    "text": "1. Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "bold",
+    "text": "**Policy.** [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "hidden",
+    "text": "Claim.​ [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "partial-abstention",
+    "text": "Not specified in indexed circulars.\nClaim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "padded-abstention",
+    "text": " Not specified in indexed circulars.",
+    "valid": false
+  },
+  {
+    "id": "unterminated",
+    "text": "Policy applies [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "uncited-line",
+    "text": "Uncited claim.\nCited claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "nine-lines",
+    "text": "Claim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]\nClaim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "oversized",
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "valid": false
+  },
+  {
+    "id": "link",
+    "text": "[Policy](https://example.com). [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "exact-abstention",
+    "text": "Not specified in indexed circulars.",
+    "valid": true
+  },
+  {
+    "id": "simple",
+    "text": "The target is 75%. [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "no-space",
+    "text": "The target is 75%.[DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "multicitation",
+    "text": "The deadline applies. [DOC_A:p.1] [DOC_B:p.2]",
+    "valid": true
+  },
+  {
+    "id": "multi-line",
+    "text": "The target is 75%. [DOC_A:p.1]\nThe date is 2026-12-06. [DOC_B:p.2]",
+    "valid": true
+  },
+  {
+    "id": "decimal",
+    "text": "The time is 3.5 hours. [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "date",
+    "text": "The date is 06.12.2026. [DOC_B:p.2]",
+    "valid": true
+  },
+  {
+    "id": "dr",
+    "text": "Dr. Rao confirms the target. [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "eg",
+    "text": "Examples, e.g. laboratories, qualify. [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "ie",
+    "text": "The target, i.e. 75%, applies. [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "unicode-full-stop",
+    "text": "The target applies。 [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "unicode-question",
+    "text": "Does it apply？ [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "unicode-exclamation",
+    "text": "It applies！ [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "blank-lines",
+    "text": "Claim. [DOC_A:p.1]\n\nSecond claim. [DOC_B:p.2]",
+    "valid": true
+  },
+  {
+    "id": "hindi-danda",
+    "text": "नीति लागू है। [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "arabic-question",
+    "text": "هل ينطبق؟ [DOC_A:p.1]",
+    "valid": true
+  },
+  {
+    "id": "unicode-two-sentences",
+    "text": "Claim… Other claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "unicode-line-separator",
+    "text": "Heading Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "unicode-tag-gap",
+    "text": "Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "indented-bullet",
+    "text": "  - Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "en-dash-bullet",
+    "text": "– Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "em-dash-bullet",
+    "text": "— Claim. [DOC_A:p.1]",
+    "valid": false
+  },
+  {
+    "id": "indented-unicode-bullet",
+    "text": "  • Claim. [DOC_A:p.1]",
+    "valid": false
+  }
+]
