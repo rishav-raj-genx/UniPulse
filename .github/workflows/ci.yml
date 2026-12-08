@@ -54,13 +54,22 @@ jobs:
             ~/.cache/pnpm
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: model-cache
         with:
           path: var/models
           key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browser-cache
         with:
           path: ${{ runner.temp }}/unipulse-browser-zips
           key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Checksum-pinned Compose
+        run: |
+          curl --fail --location --retry 3 https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-x86_64 --output "$RUNNER_TEMP/docker-compose"
+          echo "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2  $RUNNER_TEMP/docker-compose" | sha256sum --check --strict
+          mkdir -p "$HOME/.docker/cli-plugins"
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version
       - name: Frozen dependency and image setup
         run: |
           uv sync --frozen --group dev
@@ -123,6 +132,18 @@ jobs:
               server.server_close()
               thread.join()
           PY
+      - name: Save verified public model cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/models
+          key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
+      - name: Save verified public browser cache
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/unipulse-browser-zips
+          key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: Offline Python, L1, loopback, embeddings, OpenAPI and real browser gates
         run: |
           restore_network() {
@@ -279,13 +300,22 @@ jobs:
             ~/.cache/pnpm
           key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: model-cache
         with:
           path: var/models
           key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browser-cache
         with:
           path: ${{ runner.temp }}/unipulse-browser-zips
           key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Checksum-pinned Compose
+        run: |
+          curl --fail --location --retry 3 https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-x86_64 --output "$RUNNER_TEMP/docker-compose"
+          echo "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2  $RUNNER_TEMP/docker-compose" | sha256sum --check --strict
+          mkdir -p "$HOME/.docker/cli-plugins"
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version
       - name: Frozen dependency and image setup
         run: |
           uv sync --frozen --group dev
@@ -348,6 +378,18 @@ jobs:
               server.server_close()
               thread.join()
           PY
+      - name: Save verified public model cache
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/models
+          key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
+      - name: Save verified public browser cache
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/unipulse-browser-zips
+          key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: Prepare disposable corpus and explicitly import verified models
         run: |
           echo "UNIPULSE_SMOKE_STATE=$RUNNER_TEMP/stack/state.json" >> "$GITHUB_ENV"

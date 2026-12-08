@@ -63,8 +63,25 @@ def compose(tmp_path: Path, *, local: bool) -> tuple[dict[str, object], str]:
         arguments.extend(["-f", "deploy/compose.local.yaml"])
     arguments.extend(["config", "--no-env-resolution", "--format", "json"])
     output = execute(arguments, env=env)
-    assert canary not in output
+    if canary in output:
+        raise AssertionError("Compose resolved protected runtime input; output withheld")
     return TypeAdapter(dict[str, object]).validate_json(output), output
+
+
+def test_compose_resolution_failure_withholds_runtime_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unsafe_render(
+        arguments: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
+    ) -> str:
+        assert env is not None
+        return Path(env["UNIPULSE_RUNTIME_ENV_FILE"]).read_text()
+
+    monkeypatch.setattr(f"{__name__}.execute", unsafe_render)
+    with pytest.raises(AssertionError, match="output withheld") as failure:
+        compose(tmp_path, local=True)
+    value = (tmp_path / "runtime.env").read_text().split("=", 1)[1].strip()
+    assert value not in str(failure.value)
 
 
 def test_local_merge_replaces_public_ports_and_keeps_state_separate(tmp_path: Path) -> None:
@@ -445,6 +462,7 @@ def test_workflow_trust_boundaries_and_all_required_local_gates() -> None:
         "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951",
         "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
         "actions/cache": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+        "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
         "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
         "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
     }
@@ -476,6 +494,22 @@ def test_workflow_trust_boundaries_and_all_required_local_gates() -> None:
         ]
         assert invocations, "Required job has no workflow validation"
         assert all(set(command[1:]) == required_workflows for command in invocations)
+        setup = [
+            record(step)
+            for step in sequence(record(ci_jobs[name])["steps"])
+            if record(step).get("name") == "Checksum-pinned Compose"
+        ]
+        assert len(setup) == 1
+        install = str(setup[0]["run"])
+        assert "v5.7.0/docker-compose-linux-x86_64" in install
+        assert "7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2" in install
+        assert "sha256sum --check --strict" in install and "docker compose version" in install
+        public_caches = {
+            str(record(record(step)["with"])["path"])
+            for step in sequence(record(ci_jobs[name])["steps"])
+            if str(record(step).get("uses", "")).startswith("actions/cache/save@")
+        }
+        assert public_caches == {"var/models", "${{ runner.temp }}/unipulse-browser-zips"}
     for command in (
         "ruff check src tests scripts",
         "ruff format --check src tests scripts",
