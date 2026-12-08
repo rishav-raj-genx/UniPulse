@@ -121,3 +121,37 @@ test('a real ACL narrowing invalidates old citations without a public PDF fallba
   const denied = await page.request.get(`${origin}/api/v1/documents/BROWSER_PUBLIC/file`, { headers: { Authorization: `Bearer ${await token(page)}` } });
   expect(denied.status()).toBe(404); expect(record(harness.control('snapshot')).attendance).toEqual([]);
 });
+
+test('profile ingress uses built assets, exact cache policies and guarded backend routes', async ({ page }, testInfo) => {
+  const response = await page.goto('/');
+  if (!response) throw new Error('Missing document response');
+  expect(response.headers()['cache-control']).toContain('no-cache');
+  const assets = await page.locator('script[src], link[rel="stylesheet"]').evaluateAll((items) => items.map((item) => item.getAttribute(item.tagName === 'SCRIPT' ? 'src' : 'href')));
+  expect(assets.length).toBeGreaterThanOrEqual(2);
+  for (const path of assets) {
+    if (!path) throw new Error('Missing built asset path');
+    expect(path).toMatch(/^\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css)$/);
+    const asset = await page.request.get(path);
+    expect(asset.status()).toBe(200);
+    expect(asset.headers()['cache-control']).toMatch(/^public,\s*max-age=31536000,\s*immutable$/);
+  }
+  if (process.env.E2E_USE_EXISTING_SERVER === '1') {
+    const csp = response.headers()['content-security-policy'];
+    expect(csp).toContain(`connect-src 'self' ${origin};`);
+    expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|connect-src[^;]*\*/);
+    expect(response.headers()['x-content-type-options']).toBe('nosniff');
+    expect(response.headers()['x-frame-options']).toBe('DENY');
+    for (const path of ['/api/unknown', '/mcp/unknown', '/webhooks/unknown', '/health/unknown', '/assets/missing.js']) {
+      const missing = await page.request.get(path);
+      expect(missing.status()).toBe(404);
+      expect(missing.headers()['cache-control'] ?? '').not.toContain('immutable');
+      expect(await missing.text()).not.toContain('<div id="root">');
+      if (!path.startsWith('/assets/')) expect(missing.headers()['cache-control']).toContain('no-store');
+    }
+    const fallback = await page.request.get('/browser-route');
+    expect(fallback.status()).toBe(200);
+    expect(fallback.headers()['cache-control']).toBe('no-cache');
+    expect(await fallback.text()).toContain('<div id="root">');
+  }
+  await testInfo.attach('ingress-profile.json', { body: JSON.stringify({ origin, packaged: process.env.E2E_USE_EXISTING_SERVER === '1', assets, csp: response.headers()['content-security-policy'] ?? null }), contentType: 'application/json' });
+});

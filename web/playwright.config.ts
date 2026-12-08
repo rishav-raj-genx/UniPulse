@@ -6,7 +6,11 @@ import { resolve } from 'node:path';
 import { cpus, platform, release, totalmem } from 'node:os';
 
 const root = resolve(import.meta.dirname, '..');
-export const origin = 'https://127.0.0.1:4173';
+const existing = process.env.E2E_USE_EXISTING_SERVER === '1';
+const selected = process.env.E2E_BASE_URL;
+if (existing !== (selected !== undefined)) throw new Error('Existing-server mode requires an explicit origin.');
+export const origin = selected ?? 'https://127.0.0.1:4173';
+if (existing && origin !== 'http://127.0.0.1:8080') throw new Error('Only the owned loopback Caddy profile is permitted.');
 export const question = 'What is the synthetic laboratory attendance target?';
 export const privateQuestion = 'What is the confidential fellowship deadline?';
 interface ExpectedFailure { path: string; status: number; used: boolean }
@@ -49,7 +53,9 @@ export async function ask(page: Page, prompt = question): Promise<Record<string,
 
 export const test = base.extend<{ harness: Harness }>({
   harness: [async ({ page, context, browser }, runTest, testInfo) => {
-    const descriptor = record(JSON.parse(readFileSync(resolve(root, 'web/playwright-report/harness.json'), 'utf8')) as unknown);
+    const statePath = process.env.UNIPULSE_SMOKE_STATE;
+    if (existing && !statePath) throw new Error('Owned container state descriptor required.');
+    const descriptor = record(JSON.parse(readFileSync(existing && statePath ? statePath : resolve(root, 'web/playwright-report/harness.json'), 'utf8')) as unknown);
     const folder = text(descriptor.folder);
     const control = (action: string, argument?: string): unknown => JSON.parse(execFileSync('uv', ['run', '--no-sync', 'python', 'tests/conftest.py', '--e2e-control', folder, action, ...(argument ? [argument] : [])], { cwd: root, encoding: 'utf8' })) as unknown;
     control('reset');
@@ -76,7 +82,7 @@ export const test = base.extend<{ harness: Harness }>({
       view.on('request', (request) => {
         requests++;
         const url = new URL(request.url());
-        if (['http:', 'https:'].includes(url.protocol) && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) problems.push(`Nonloopback request: ${url.origin}`);
+        if (['http:', 'https:'].includes(url.protocol) && url.origin !== origin) problems.push(`Nonloopback request: ${url.origin}`);
       });
       view.on('requestfailed', (request) => {
         const failure = request.failure()?.errorText ?? 'unknown';
@@ -108,9 +114,9 @@ export default defineConfig({
   timeout: 45_000, expect: { timeout: 8000 }, forbidOnly: true,
   reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/results.json' }]],
   use: { baseURL: origin, browserName: 'chromium', ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1000 }, locale: 'en-IN', timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce', trace: 'off', screenshot: 'only-on-failure' },
-  webServer: {
+  ...(existing ? {} : { webServer: {
     command: 'uv run --no-sync python tests/conftest.py --e2e-server', cwd: root,
     url: `${origin}/health/ready`, ignoreHTTPSErrors: true, reuseExistingServer: false,
     timeout: 120_000, gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
-  },
+  } }),
 });

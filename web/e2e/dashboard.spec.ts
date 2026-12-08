@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { calculateAttendance, calculateScenario, projectAttendance, validCount } from '../src/attendance';
 import { isAttendanceResult } from '../src/types';
 import type { AttendanceScenario } from '../src/types';
-import { test, expect, signIn, dashboard, ask, record, list, text, token } from '../playwright.config';
+import { test, expect, signIn, dashboard, ask, record, list, text, token, origin } from '../playwright.config';
 
 test('student counts persist in SQLite; golden scenario, conflicts, real ICS/PDF and logout', async ({ page, harness }, testInfo) => {
   await signIn(page);
@@ -76,7 +76,7 @@ test('student counts persist in SQLite; golden scenario, conflicts, real ICS/PDF
   expect(pdf.status()).toBe(200); expect(pdf.headers()['content-type']).toBe('application/pdf');
   const pdfPath = testInfo.outputPath('authorized-page2.pdf');
   const { writeFileSync } = await import('node:fs'); writeFileSync(pdfPath, await pdf.body());
-  await expect(dialog.getByTitle('Private PDF, physical page 2')).toHaveAttribute('src', /^blob:https:\/\/127\.0\.0\.1:4173\/.+#page=2$/);
+  await expect(dialog.getByTitle('Private PDF, physical page 2')).toHaveAttribute('src', new RegExp(`^blob:${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/.+#page=2$`));
   const frameUrl = await dialog.getByTitle('Private PDF, physical page 2').getAttribute('src');
   if (frameUrl === null) throw new Error('Missing authorized Blob frame');
   harness.allowAbort(new URL(frameUrl).pathname);
@@ -98,6 +98,7 @@ test('durable mutation and download bytes are independently parsed', async ({ pa
   await expect(page.getByRole('button', { name: 'Edit DURABLE' })).toBeVisible();
   const persisted = list(record(harness.control('snapshot')).attendance).map(record);
   expect(persisted).toHaveLength(1); expect(persisted[0]).toMatchObject({ course_id: 'DURABLE', held: 40, attended: 29, version: 1 });
+  if (process.env.E2E_USE_EXISTING_SERVER === '1') harness.control('restart');
   await page.reload(); await dashboard(page);
   await expect(page.getByRole('button', { name: 'Edit DURABLE' })).toBeVisible();
   const noOp = record(harness.control('snapshot')).attendance;

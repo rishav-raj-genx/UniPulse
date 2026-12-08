@@ -4,5 +4,9 @@ pmOnFail: error
 saveExact: true
 strictPeerDependencies: true
 autoInstallPeers: false
-allowBuilds: {}
+allowBuilds:
+  esbuild@0.28.2: false
+  workerd@1.20261203.1: false
 strictDepBuilds: true
+minimumReleaseAgeExclude:
+  - wrangler@4.171.1

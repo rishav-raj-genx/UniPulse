@@ -1,0 +1,48 @@
+name: unipulse-local
+
+services:
+  api:
+    image: unipulse-api:local-test
+    env_file: !override
+      - path: ${UNIPULSE_LOCAL_ENV_FILE:-../var/deploy/local.env}
+        format: raw
+    environment:
+      APP_ENV: development
+      ALLOWED_HOSTS: '["127.0.0.1","localhost"]'
+      CORS_ORIGINS: '["http://127.0.0.1:8080"]'
+      PUBLIC_API_URL: http://127.0.0.1:8080
+      PUBLIC_WEB_URL: http://127.0.0.1:8080
+      VITE_API_BASE_URL: http://127.0.0.1:8080
+      TRUSTED_PROXY_CIDRS: '["172.30.252.2/32"]'
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_WEBHOOK_SECRET: ""
+    restart: "no"
+    networks:
+      backplane:
+        ipv4_address: 172.30.252.3
+
+  caddy:
+    image: unipulse-caddy:local-test
+    build:
+      args:
+        VITE_API_BASE_URL: local-loopback
+    environment: !override {}
+    ports: !override
+      - "127.0.0.1:8080:80"
+    volumes:
+      - type: bind
+        source: ./Caddyfile.local
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+    networks:
+      backplane:
+        ipv4_address: 172.30.252.2
+
+networks:
+  backplane:
+    ipam:
+      config: !override
+        - subnet: 172.30.252.0/29

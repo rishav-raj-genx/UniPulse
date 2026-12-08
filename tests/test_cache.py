@@ -282,11 +282,19 @@ async def test_real_ingest_invalidates_cache(
 
 
 async def joined(cache: ResponseCache, key: CacheKey, count: int) -> None:
-    async def wait() -> None:
-        while key.digest not in cache._flights or cache._flights[key.digest].waiters < count:
-            await asyncio.sleep(0)
+    changed = asyncio.Event()
+    release = cache._lock.release
 
-    await asyncio.wait_for(wait(), 2)
+    def notify() -> None:
+        release()
+        changed.set()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cache._lock, "release", notify)
+        async with asyncio.timeout(2):
+            while key.digest not in cache._flights or cache._flights[key.digest].waiters < count:
+                changed.clear()
+                await changed.wait()
 
 
 @pytest.mark.asyncio

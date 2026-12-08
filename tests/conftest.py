@@ -159,11 +159,44 @@ def local_search(database: Database, embeddings: FixedEmbeddings) -> LocalSearch
     return LocalSearch(database, embeddings)
 
 
+def _clear_e2e_environment() -> None:
+    import os
+
+    for name in tuple(os.environ):
+        if name.upper() in {field.upper() for field in Settings.model_fields}:
+            os.environ.pop(name)
+
+
 def e2e_control(folder: Path, action: str, argument: str = "") -> object:
     """Out-of-band test setup/inspection, never an application REST substitute."""
     import json
     import sqlite3
 
+    _clear_e2e_environment()
+    state_file = folder / "state.json"
+    if state_file.is_file() and action not in ("parse-ics", "parse-pdf"):
+        import subprocess
+        import sys
+
+        root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(root / "scripts/smoke.py"),
+                "--state",
+                str(state_file),
+                "--control",
+                action,
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        if result.returncode:
+            raise RuntimeError("Container E2E control failed; private output withheld")
+        return json.loads(result.stdout)
     target = folder / "browser.sqlite3"
     if action == "reset":
         with sqlite3.connect(folder / "baseline.sqlite3") as source:
@@ -291,9 +324,7 @@ def e2e_server() -> None:
     root = Path(__file__).resolve().parents[1]
     descriptor = root / "web/playwright-report/harness.json"
     # Inherited operator credentials/configuration must never enter this harness.
-    for name in tuple(os.environ):
-        if name.upper() in {field.upper() for field in Settings.model_fields}:
-            os.environ.pop(name)
+    _clear_e2e_environment()
     preview: subprocess.Popen[bytes] | None = None
     with tempfile.TemporaryDirectory(prefix="unipulse-browser-") as temporary:
         folder = Path(temporary)

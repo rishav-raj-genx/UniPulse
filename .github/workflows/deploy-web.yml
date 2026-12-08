@@ -1,0 +1,246 @@
+name: Deploy qualified Pages static site
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact main commit with a successful UniPulse CI push run
+        required: true
+        type: string
+      ci_run_id:
+        description: Successful UniPulse CI push run ID for that exact commit
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pages-production
+  cancel-in-progress: false
+jobs:
+  authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ steps.verify.outputs.source_sha }}
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.4'
+          python-version: '3.12.13'
+          require-checksums: true
+          enable-cache: false
+      - name: Verify tested main revision and existing protected environment
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import json, os, re, urllib.error, urllib.request
+          from pathlib import Path
+          sha, run_id = os.environ['SOURCE_SHA'], os.environ['CI_RUN_ID']
+          if os.environ['GITHUB_REF'] != 'refs/heads/main' or not re.fullmatch('[a-f0-9]{40}', sha) or not re.fullmatch('[0-9]{1,20}', run_id):
+              raise SystemExit('Manual deployment requires main and an exact tested commit/run')
+          repository = os.environ['GITHUB_REPOSITORY']
+          def get(path):
+              request = urllib.request.Request(f'https://api.github.com/repos/{repository}/{path}', headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2026-03-10'})
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      return json.loads(response.read(2 * 1024 * 1024))
+              except (urllib.error.URLError, json.JSONDecodeError):
+                  raise SystemExit('Required GitHub metadata unavailable') from None
+          run = get(f'actions/runs/{run_id}')
+          if not (run.get('head_sha') == sha and run.get('head_branch') == 'main' and run.get('event') == 'push'
+                  and run.get('status') == 'completed' and run.get('conclusion') == 'success'
+                  and run.get('path') == '.github/workflows/ci.yml'
+                  and run.get('head_repository', {}).get('full_name', '').lower() == repository.lower()):
+              raise SystemExit('The requested source has no matching successful trusted CI run')
+          environment = get('environments/pages-production')
+          reviewers = [rule for rule in environment.get('protection_rules', []) if rule.get('type') == 'required_reviewers']
+          if not reviewers or not reviewers[0].get('reviewers') or not reviewers[0].get('prevent_self_review'):
+              raise SystemExit('pages-production must already require independent approval')
+          if not environment.get('deployment_branch_policy', {}).get('protected_branches') or not get('branches/main').get('protected'):
+              raise SystemExit('Existing protected-main deployment policy required')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+              output.write(f'source_sha={sha}\n')
+          PY
+  build:
+    needs: authorization
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      artifact_digest: ${{ steps.artifact.outputs.artifact-digest }}
+      api_origin: ${{ steps.release.outputs.api_origin }}
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      SOURCE_SHA: ${{ needs.authorization.outputs.source_sha }}
+      CI_RUN_ID: ${{ inputs.ci_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.authorization.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Frozen build of verified source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          corepack enable pnpm
+          corepack prepare pnpm@11.24.0 --activate
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web lint
+          pnpm --dir web typecheck
+          pnpm --dir web build
+          node scripts/check_bundle.mjs
+          git diff --exit-code
+      - name: Verify and seal static release
+        id: release
+        run: |
+          node --input-type=module <<'JS'
+          import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+          import { join, relative } from 'node:path';
+          import { createHash } from 'node:crypto';
+          const api = new URL(process.env.VITE_API_BASE_URL ?? '');
+          const host = api.hostname;
+          if (api.protocol !== 'https:' || api.origin !== process.env.VITE_API_BASE_URL || api.username || api.password ||
+              ['localhost', '127.0.0.1', '[::1]'].includes(host) || /\.(?:invalid|test|example|localhost)$/.test(host)) throw new Error('Actual public HTTPS API origin required');
+          const root = join(process.env.RUNNER_TEMP, 'pages-release');
+          mkdirSync(join(root, 'tooling'), { recursive: true });
+          cpSync('web/dist', join(root, 'site'), { recursive: true });
+          for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc']) cpSync(join('web', file), join(root, 'tooling', file));
+          const files = {};
+          const walk = (folder) => {
+            for (const item of readdirSync(folder)) {
+              const file = join(folder, item), info = lstatSync(file), name = relative(root, file);
+              if (info.isSymbolicLink() || item.startsWith('.env') || item === '_worker.js' || item === 'functions') throw new Error('Forbidden deploy artifact');
+              if (info.isDirectory()) walk(file);
+              else {
+                if (info.size > 25 * 1024 * 1024) throw new Error('Pages file limit exceeded');
+                files[name] = createHash('sha256').update(readFileSync(file)).digest('hex');
+              }
+            }
+          };
+          walk(root);
+          if (Object.keys(files).filter(name => name.startsWith('site/')).length > 20000) throw new Error('Pages Free file count exceeded');
+          const headers = readFileSync(join(root, 'site/_headers'), 'utf8');
+          if (!headers.includes(`connect-src ${api.origin}`) || headers.includes('local-loopback') || headers.includes('/assets/*\n  Cache-Control: public')) throw new Error('Invalid generated Pages policy');
+          writeFileSync(join(root, 'release.json'), JSON.stringify({ source_sha: process.env.SOURCE_SHA, ci_run_id: process.env.CI_RUN_ID, api_origin: api.origin, files }));
+          writeFileSync(process.env.GITHUB_OUTPUT, `api_origin=${api.origin}\n`, { flag: 'a' });
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: artifact
+        with:
+          name: pages-release-${{ needs.authorization.outputs.source_sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/pages-release
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
+  deploy:
+    needs: [authorization, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pages-production
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+      SOURCE_SHA: ${{ needs.authorization.outputs.source_sha }}
+      CI_RUN_ID: ${{ inputs.ci_run_id }}
+      EXPECTED_API_ORIGIN: ${{ needs.build.outputs.api_origin }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/pages-release
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Verify immutable artifact and install pinned deployment CLI
+        run: |
+          node --input-type=module <<'JS'
+          import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+          import { join, relative } from 'node:path';
+          import { createHash } from 'node:crypto';
+          const root = join(process.env.RUNNER_TEMP, 'pages-release');
+          const release = JSON.parse(readFileSync(join(root, 'release.json'), 'utf8'));
+          if (release.source_sha !== process.env.SOURCE_SHA || release.ci_run_id !== process.env.CI_RUN_ID || release.api_origin !== process.env.EXPECTED_API_ORIGIN) throw new Error('Release identity mismatch');
+          const actual = {};
+          const walk = (folder) => {
+            for (const item of readdirSync(folder)) {
+              const file = join(folder, item), info = lstatSync(file), name = relative(root, file);
+              if (info.isSymbolicLink()) throw new Error('Symlink in artifact');
+              if (info.isDirectory()) walk(file);
+              else if (name !== 'release.json') actual[name] = createHash('sha256').update(readFileSync(file)).digest('hex');
+            }
+          };
+          walk(root);
+          if (JSON.stringify(Object.entries(actual).sort()) !== JSON.stringify(Object.entries(release.files).sort())) throw new Error('Artifact file checksum mismatch');
+          const pkg = JSON.parse(readFileSync(join(root, 'tooling/package.json'), 'utf8'));
+          if (pkg.devDependencies.wrangler !== '4.171.1') throw new Error('Deployment CLI pin changed');
+          JS
+          corepack enable pnpm
+          corepack prepare pnpm@11.24.0 --activate
+          pnpm --dir "$RUNNER_TEMP/pages-release/tooling" install --frozen-lockfile
+      - name: Check existing Pages project and reviewed Free eligibility
+        id: pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PAGES_FREE_EVIDENCE: ${{ vars.PAGES_FREE_EVIDENCE }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re, urllib.error, urllib.request
+          from pathlib import Path
+          account, project = os.environ['CLOUDFLARE_ACCOUNT_ID'], os.environ['CLOUDFLARE_PAGES_PROJECT']
+          if not re.fullmatch('[a-f0-9]{32}', account) or not re.fullmatch('[a-z0-9][a-z0-9-]{0,57}', project) or not os.environ['CLOUDFLARE_API_TOKEN']:
+              raise SystemExit('Existing Pages account/project/token required')
+          try:
+              evidence = json.loads(os.environ['PAGES_FREE_EVIDENCE'])
+              verified = datetime.datetime.fromisoformat(evidence['verified_at'].replace('Z', '+00:00'))
+              age = datetime.datetime.now(datetime.UTC) - verified
+          except (KeyError, ValueError, TypeError):
+              raise SystemExit('Reviewed Free eligibility evidence required') from None
+          if not (evidence.get('account_id') == account and evidence.get('project') == project
+                  and evidence.get('plan') == 'free' and evidence.get('billing_disabled') is True
+                  and evidence.get('paid_addons') is False and evidence.get('functions_enabled') is False
+                  and isinstance(evidence.get('record_url'), str) and evidence['record_url'].startswith('https://')
+                  and datetime.timedelta(0) <= age <= datetime.timedelta(hours=24)):
+              raise SystemExit('Current account-specific Free evidence must be approved before deployment')
+          request = urllib.request.Request(f'https://api.cloudflare.com/client/v4/accounts/{account}/pages/projects/{project}', headers={'Authorization': 'Bearer ' + os.environ['CLOUDFLARE_API_TOKEN']})
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  payload = json.loads(response.read(4 * 1024 * 1024))
+          except (urllib.error.URLError, json.JSONDecodeError):
+              raise SystemExit('Existing Pages project metadata unavailable; no provisioning attempted') from None
+          result = payload.get('result', {})
+          branch = result.get('production_branch', '')
+          if payload.get('success') is not True or result.get('name') != project or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9._/-]{0,127}', branch):
+              raise SystemExit('Existing production project identity missing')
+          source = result.get('source')
+          if source and (source.get('config', {}).get('production_deployments_enabled') is not False or source.get('config', {}).get('preview_deployment_setting') != 'none'):
+              raise SystemExit('Disable automatic Git/PR deployments before manual publishing')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+              output.write(f'branch={branch}\n')
+          PY
+      - name: Publish only the verified static artifact to the existing project
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          PRODUCTION_BRANCH: ${{ steps.pages.outputs.branch }}
+        run: |
+          pnpm --dir "$RUNNER_TEMP/pages-release/tooling" exec wrangler pages deploy "$RUNNER_TEMP/pages-release/site" \
+            --project-name "$PAGES_PROJECT" --branch "$PRODUCTION_BRANCH" \
+            --commit-hash "$SOURCE_SHA" --commit-dirty=false --no-bundle

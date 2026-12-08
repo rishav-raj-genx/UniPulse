@@ -8,7 +8,7 @@ test('signed-out shell sends no protected requests and meets automated contrast 
   expect(navigation?.headers()['cache-control']).toBe('no-cache');
   for (const asset of await page.locator('script[src], link[rel=stylesheet]').evaluateAll((elements) => elements.map((element) => element.getAttribute('src') ?? element.getAttribute('href')).filter((value): value is string => value !== null))) {
     const response = await page.request.get(asset);
-    expect(response.headers()['cache-control']).toBe('public,max-age=31536000,immutable');
+    expect(response.headers()['cache-control']?.split(',').map((value) => value.trim())).toEqual(['public', 'max-age=31536000', 'immutable']);
   }
   await expect(page.getByRole('button', { name: 'Start a student session' })).toBeEnabled();
   await page.keyboard.press('Tab');

@@ -1,0 +1,7 @@
+/index.html / 301
+/app / 302
+/api /api/ 301
+/mcp /mcp/ 301
+/webhooks /webhooks/ 301
+/health /health/ 301
+/assets /assets/ 301

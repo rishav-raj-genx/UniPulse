@@ -30,6 +30,18 @@ describe('API configuration', () => {
     expect(resolveApiOrigin('http://127.0.0.1:8000/', false)).toBe('http://127.0.0.1:8000');
     expect(resolveApiOrigin('https://api.example.test/', true)).toBe('https://api.example.test');
   });
+  it('preserves the explicit local packaging selector at build time', () => {
+    vi.stubGlobal('location', undefined);
+    expect(resolveApiOrigin('local-loopback', true)).toBe('local-loopback');
+  });
+  it.each(['http://127.0.0.1:8080', 'http://localhost:8080', 'http://[::1]:8080'])('resolves local packaging only against the actual loopback origin %s', (origin: string) => {
+    vi.stubGlobal('location', { origin });
+    expect(resolveApiOrigin('local-loopback', true)).toBe(origin);
+  });
+  it.each(['http://campus.example', 'https://campus.example', 'https://localhost:8080', 'null', 'file://'])('rejects the local selector on unsupported browser origin %s', (origin: string) => {
+    vi.stubGlobal('location', { origin });
+    expect(() => resolveApiOrigin('local-loopback', true)).toThrow(ApiError);
+  });
   it.each([undefined, '', 'http://localhost:8000', 'http://api.example.test', 'javascript:alert(1)', 'https:example.test',
     'https://user:secret@example.test', 'https://example.test/path', 'https://example.test/..',
     'https://example.test?token=secret', 'https://example.test/#secret', ' https://example.test', 'https://example.test\\path', 123])('rejects invalid production config %s without echoing it', (value: unknown) => {

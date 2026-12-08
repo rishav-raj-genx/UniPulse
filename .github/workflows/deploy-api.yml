@@ -1,0 +1,339 @@
+name: Deploy verified persistent API
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact successful main CI and dispatch revision
+        required: true
+        type: string
+      ci_run_id:
+        description: Successful trusted main CI run
+        required: true
+        type: string
+      artifact_id:
+        description: That run's api-release image artifact ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api-production
+  cancel-in-progress: false
+jobs:
+  authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ steps.verify.outputs.source_sha }}
+      artifact_id: ${{ steps.verify.outputs.artifact_id }}
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.4'
+          python-version: '3.12.13'
+          require-checksums: true
+          enable-cache: false
+      - name: Verify tested main revision and existing protected environment
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          CI_RUN_ID: ${{ inputs.ci_run_id }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import json, os, re, urllib.error, urllib.request
+          from pathlib import Path
+          sha, run_id = os.environ['SOURCE_SHA'], os.environ['CI_RUN_ID']
+          if sha != os.environ['GITHUB_SHA']:
+              raise SystemExit('Dispatch the exact tested main workflow revision')
+          if os.environ['GITHUB_REF'] != 'refs/heads/main' or not re.fullmatch('[a-f0-9]{40}', sha) or not re.fullmatch('[0-9]{1,20}', run_id):
+              raise SystemExit('Manual deployment requires main and an exact tested commit/run')
+          repository = os.environ['GITHUB_REPOSITORY']
+          def get(path):
+              request = urllib.request.Request(f'https://api.github.com/repos/{repository}/{path}', headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2026-03-10'})
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      return json.loads(response.read(2 * 1024 * 1024))
+              except (urllib.error.URLError, json.JSONDecodeError):
+                  raise SystemExit('Required GitHub metadata unavailable') from None
+          run = get(f'actions/runs/{run_id}')
+          if not (run.get('head_sha') == sha and run.get('head_branch') == 'main' and run.get('event') == 'push'
+                  and run.get('status') == 'completed' and run.get('conclusion') == 'success'
+                  and run.get('path') == '.github/workflows/ci.yml'
+                  and run.get('head_repository', {}).get('full_name', '').lower() == repository.lower()):
+              raise SystemExit('The requested source has no matching successful trusted CI run')
+          environment = get('environments/api-production')
+          reviewers = [rule for rule in environment.get('protection_rules', []) if rule.get('type') == 'required_reviewers']
+          if not reviewers or not reviewers[0].get('reviewers') or not reviewers[0].get('prevent_self_review'):
+              raise SystemExit('api-production must already require independent approval')
+          if not environment.get('deployment_branch_policy', {}).get('protected_branches') or not get('branches/main').get('protected'):
+              raise SystemExit('Existing protected-main deployment policy required')
+          artifact_id = os.environ['ARTIFACT_ID']
+          if not re.fullmatch('[0-9]{1,20}', artifact_id):
+              raise SystemExit('Exact CI image artifact ID required')
+          artifact = get(f'actions/artifacts/{artifact_id}')
+          if (artifact.get('expired') or artifact.get('name') != f'api-release-{sha}'
+                  or artifact.get('workflow_run', {}).get('id') != int(run_id)
+                  or artifact.get('workflow_run', {}).get('head_sha') != sha):
+              raise SystemExit('Artifact is not the exact successful tested image release')
+          with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+              output.write(f'source_sha={sha}\nartifact_id={artifact_id}\n')
+          PY
+  deploy:
+    needs: authorization
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: api-production
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.authorization.outputs.artifact_id }}
+          run-id: ${{ inputs.ci_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/api-release
+          merge-multiple: true
+          digest-mismatch: error
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.4'
+          python-version: '3.12.13'
+          require-checksums: true
+          enable-cache: false
+      - name: Verify tested artifact without deployment credentials
+        env:
+          SOURCE_SHA: ${{ needs.authorization.outputs.source_sha }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'api-release'
+          manifest = json.loads((root / 'release.json').read_text())
+          allowed = {'compose.yaml', 'Caddyfile', 'images.tar.gz', 'ops/backup.py', 'ops/verify_backup.py', 'ops/smoke.py'}
+          if manifest['source_sha'] != os.environ['SOURCE_SHA'] or set(manifest['files']) != allowed:
+              raise SystemExit('Artifact source or member set mismatch')
+          for key in ('api', 'caddy'):
+              if not re.fullmatch('sha256:[a-f0-9]{64}', manifest[key]):
+                  raise SystemExit('Immutable runtime image identity required')
+          actual = set()
+          for path in root.rglob('*'):
+              if path.is_symlink(): raise SystemExit('Artifact symlink refused')
+              if path.is_file():
+                  name = path.relative_to(root).as_posix()
+                  actual.add(name)
+                  if name != 'release.json':
+                      with path.open('rb') as source:
+                          if hashlib.file_digest(source, 'sha256').hexdigest() != manifest['files'].get(name):
+                              raise SystemExit('Artifact checksum mismatch')
+          if actual != allowed | {'release.json'}: raise SystemExit('Unexpected artifact file')
+          PY
+      - name: Existing authorized host, pinned SSH, verified backup and compatible rollback
+        env:
+          SOURCE_SHA: ${{ needs.authorization.outputs.source_sha }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT }}
+          DEPLOY_FREE_EVIDENCE: ${{ vars.DEPLOY_FREE_EVIDENCE }}
+          PUBLIC_API_ORIGIN: ${{ vars.PUBLIC_API_ORIGIN }}
+        run: |
+          uv run --no-project python - <<'PY'
+          import datetime, hashlib, json, os, re, shlex, subprocess, tarfile
+          from pathlib import Path
+          env = os.environ
+          host, user, root, origin = (env[k] for k in ('DEPLOY_HOST', 'DEPLOY_USER', 'DEPLOY_ROOT', 'PUBLIC_API_ORIGIN'))
+          if not (re.fullmatch('[A-Za-z0-9][A-Za-z0-9.-]{0,252}', host) and re.fullmatch('[a-z_][a-z0-9_-]{0,31}', user)
+                  and re.fullmatch('/srv/unipulse(?:/[A-Za-z0-9_-]+)*', root) and re.fullmatch('https://[a-z0-9][a-z0-9.-]+(?::[0-9]{1,5})?', origin)):
+              raise SystemExit('Reviewed existing host/user/root/public API metadata required')
+          try:
+              evidence = json.loads(env['DEPLOY_FREE_EVIDENCE'])
+              age = datetime.datetime.now(datetime.UTC) - datetime.datetime.fromisoformat(evidence['verified_at'].replace('Z', '+00:00'))
+          except (ValueError, KeyError, TypeError):
+              raise SystemExit('Current account-specific free-host evidence required') from None
+          if not (evidence.get('host') == host and evidence.get('billing_disabled') is True and evidence.get('plan') == 'free'
+                  and evidence.get('persistent') is True and evidence.get('ingestion_quiesced') is True
+                  and isinstance(evidence.get('record_url'), str) and evidence['record_url'].startswith('https://')
+                  and datetime.timedelta(0) <= age <= datetime.timedelta(hours=24)):
+              raise SystemExit('Free eligibility, persistence and operator ingestion quiescence must be reviewed')
+          temporary = Path(env['RUNNER_TEMP'])
+          key, known = temporary / 'api-ssh-key', temporary / 'api-known-hosts'
+          for path, value in ((key, env['DEPLOY_SSH_KEY']), (known, env['DEPLOY_HOST_KEY'])):
+              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+              with os.fdopen(fd, 'w') as output: output.write(value.rstrip() + '\n')
+          ssh = ['-i', str(key), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + str(known), '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3']
+          target = user + '@' + host
+          release = temporary / 'api-release'
+          bundle = temporary / 'api-release.tar.gz'
+          with tarfile.open(bundle, 'w:gz') as archive:
+              for name in ('compose.yaml', 'Caddyfile', 'images.tar.gz', 'release.json', 'ops/backup.py', 'ops/verify_backup.py', 'ops/smoke.py'):
+                  archive.add(release / name, arcname=name, recursive=False)
+          with bundle.open('rb') as source: checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+          run_key = env['GITHUB_RUN_ID'] + '-' + env['GITHUB_RUN_ATTEMPT']
+          remote = r'''
+          import hashlib, json, os, re, shutil, signal, subprocess, sys, tarfile
+          from pathlib import Path
+          root, sha, expected, origin, run_key = sys.argv[1:]
+          root = Path(root)
+          if sys.version_info < (3, 12): raise SystemExit('Existing host requires Python3.12+')
+          def run(args, **kwargs):
+              return subprocess.run(args, check=True, text=True, capture_output=True, timeout=180, **kwargs).stdout.strip()
+          def inspect(kind, identity):
+              return json.loads(run(['docker', kind, 'inspect', identity]))[0]
+          def interrupted(signum, frame): raise RuntimeError('Deployment interrupted')
+          signal.signal(signal.SIGTERM, interrupted)
+          signal.signal(signal.SIGHUP, interrupted)
+          lock = root / '.deployment-lock'
+          lock.mkdir(mode=0o700)
+          stopped = migrated = verified = maintenance = False
+          previous = None
+          active = root / 'current'
+          backups = root / 'backups'
+          release = root / 'releases' / (sha + '-' + run_key)
+          production = root / 'production.env'
+          metadata = root / 'ingress.env'
+          env = dict(os.environ, UNIPULSE_RUNTIME_ENV_FILE=str(production))
+          def compose(directory, *args):
+              return run(['docker', 'compose', '-p', 'unipulse', '--env-file', str(metadata), '-f', str(directory / 'compose.yaml'), '-f', str(directory / 'image.yaml'), *args], env=env)
+          def write_override(directory, api, caddy, subpath, maintenance):
+              config = {'services': {'api': {'image': api}, 'caddy': {'image': caddy}}}
+              if subpath:
+                  config['services']['api']['volumes'] = [{'type':'volume','source':'app-data','target':'/data','volume':{'subpath':subpath}}]
+              if maintenance:
+                  config['services']['caddy']['volumes'] = [{'type':'bind','source':str(release / 'maintenance.Caddyfile'),'target':'/etc/caddy/Caddyfile','read_only':True}]
+              (directory / 'image.yaml').write_text(json.dumps(config))
+          def container(image, arguments, subpath='', storage=True):
+              args = ['docker','run','--pull','never','--rm','--read-only','--network','none','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp:size=134217728,mode=1777,noexec,nosuid,nodev','--mount',f'type=bind,src={release / "ops"},dst=/ops,readonly']
+              if storage:
+                  volume = 'type=volume,src=unipulse_app-data,dst=/data' + (',volume-subpath=' + subpath if subpath else '')
+                  args += ['--mount',volume,'--mount',f'type=bind,src={backups},dst=/backup','--env-file',str(production), '--env','APP_ENV=production','--env','DATABASE_PATH=/data/unipulse.sqlite3','--env','DOCUMENT_ROOT=/data/documents','--env','MODEL_CACHE_DIR=/data/models','--env','ALLOW_REMOTE_AI=false','--env','FREE_TIER_CONFIRMED=false','--env','TELEMETRY_BACKEND=local']
+              return run([*args,image,*arguments])
+          def public_smoke(image):
+              return run(['docker','run','--pull','never','--rm','--read-only','--network','host','--user','10001:10001','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp:size=16777216,mode=1777','--mount',f'type=bind,src={release / "ops"},dst=/ops,readonly',image,'python','/ops/smoke.py','--base-url',origin,'--profile','production'])
+          def promote(directory):
+              link = root / ('next-' + run_key)
+              link.symlink_to(directory)
+              os.replace(link, active)
+          try:
+              if root.is_symlink() or not active.is_symlink() or not backups.is_dir() or backups.is_symlink(): raise RuntimeError('Existing authorized layout required')
+              if production.stat().st_mode & 0o077 or backups.stat().st_uid != 10001 or backups.stat().st_mode & 0o077: raise RuntimeError('Protected runtime/backup storage required')
+              if shutil.disk_usage(root).free < 3 * 1024**3: raise RuntimeError('Insufficient existing disk capacity')
+              previous_dir = active.resolve(strict=True)
+              if not previous_dir.is_relative_to(root / 'releases'): raise RuntimeError('Unsafe current release pointer')
+              previous = json.loads((previous_dir / 'release.json').read_text())
+              for item in ('api','caddy'):
+                  if not re.fullmatch('sha256:[a-f0-9]{64}', previous[item]): raise RuntimeError('Missing prior image identity')
+                  cid = compose(previous_dir, 'ps','-q',item)
+                  info = inspect('container', cid)
+                  if info['Image'] != previous[item] or info['Config']['User'] != '10001:10001': raise RuntimeError('Prior running image mismatch')
+                  if item == 'api':
+                      mount = next(m for m in info['Mounts'] if m['Destination'] == '/data')
+                      volume = inspect('volume','unipulse_app-data')
+                      if mount['Type'] != 'volume' or mount['Name'] != 'unipulse_app-data': raise RuntimeError('Existing persistent volume mismatch')
+                      options = next(m for m in info['HostConfig']['Mounts'] if m['Target'] == '/data')
+                      subpath = (options.get('VolumeOptions') or {}).get('Subpath', '')
+                      if mount['Source'] not in (volume['Mountpoint'], str(Path(volume['Mountpoint']) / subpath)): raise RuntimeError('Unexpected volume source')
+                      if subpath and not re.fullmatch(r'\.rollback-[0-9]+-[0-9]+', subpath): raise RuntimeError('Unrecognized prior state subpath')
+              if not re.fullmatch('[a-f0-9]{40}',previous['source_sha']): raise RuntimeError('Prior source identity required')
+              bundle = root / ('incoming-' + run_key + '.tar.gz')
+              with bundle.open('rb') as source:
+                  if hashlib.file_digest(source,'sha256').hexdigest() != expected: raise RuntimeError('Transfer checksum mismatch')
+              release.mkdir(mode=0o755)
+              (release / 'ops').mkdir(mode=0o755)
+              allowed = {'compose.yaml','Caddyfile','images.tar.gz','release.json','ops/backup.py','ops/verify_backup.py','ops/smoke.py'}
+              with tarfile.open(bundle) as archive:
+                  members = archive.getmembers()
+                  if {m.name for m in members} != allowed or any(not m.isfile() for m in members) or sum(m.size for m in members) > 2 * 1024**3: raise RuntimeError('Unsafe release archive')
+                  for member in members:
+                      with archive.extractfile(member) as source, (release / member.name).open('xb') as output:
+                          shutil.copyfileobj(source, output)
+                      (release / member.name).chmod(0o644)
+              current = json.loads((release / 'release.json').read_text())
+              if current['source_sha'] != sha: raise RuntimeError('Source identity mismatch')
+              for name, checksum in current['files'].items():
+                  if name not in allowed - {'release.json'}: raise RuntimeError('Unexpected manifest member')
+                  with (release / name).open('rb') as source:
+                      if hashlib.file_digest(source,'sha256').hexdigest() != checksum: raise RuntimeError('Release checksum mismatch')
+              run(['docker','load','--input',str(release / 'images.tar.gz')])
+              for item in ('api','caddy'):
+                  if inspect('image',current[item])['Config']['User'] != '10001:10001': raise RuntimeError('Nonroot image required')
+              caddy = (release / 'Caddyfile').read_text()
+              needle = '\thandle @api {'
+              if caddy.count(needle) != 1: raise RuntimeError('Unexpected tested ingress config')
+              (release / 'maintenance.Caddyfile').write_text(caddy.replace(needle, '\t@write not method GET HEAD OPTIONS\n\trespond @write 503\n' + needle))
+              # Retain HTTPS/ACME and read-only checks while blocking public mutations.
+              (release / 'maintenance.Caddyfile').chmod(0o644)
+              maintenance_dir = release / 'maintenance'
+              maintenance_dir.mkdir(mode=0o755)
+              shutil.copyfile(previous_dir / 'compose.yaml', maintenance_dir / 'compose.yaml')
+              write_override(maintenance_dir, previous['api'], previous['caddy'], subpath, True)
+              compose(maintenance_dir, 'config','--quiet')
+              maintenance = True
+              compose(maintenance_dir, 'up','-d','--no-build','--wait','caddy')
+              compose(maintenance_dir, 'stop','api')
+              stopped = True
+              snapshot = 'snapshot-' + run_key
+              verify = 'verify-' + run_key
+              container(previous['api'], ['python','/ops/backup.py','--data','/data','--output','/backup/' + snapshot,'--source-sha',previous['source_sha'],'--image-digest',previous['api'],'--quiesced'],subpath)
+              container(previous['api'], ['python','/ops/verify_backup.py','--snapshot','/backup/' + snapshot,'--restore','/backup/' + verify,'--expected-image',previous['api']],subpath)
+              verified = True
+              write_override(release,current['api'],current['caddy'],subpath,True)
+              compose(release,'config','--quiet')
+              migrated = True
+              container(current['api'],['unipulse','db','init'],subpath)
+              compose(release,'up','-d','--no-build','--wait')
+              public_smoke(current['api'])
+              promote(release)
+              write_override(release,current['api'],current['caddy'],subpath,False)
+              compose(release,'up','-d','--no-build','--wait','caddy')
+              print(json.dumps({'deployment':'verified','source_sha':sha,'api':current['api'],'backup':snapshot}))
+          except BaseException:
+              recovered = False
+              try:
+                  if maintenance and previous is not None:
+                      recovery = release / 'recovery'
+                      recovery.mkdir(mode=0o755)
+                      shutil.copyfile(previous_dir / 'compose.yaml',recovery / 'compose.yaml')
+                      if migrated:
+                          if not verified: raise RuntimeError('No verified matching snapshot')
+                          compose(release,'stop','api')
+                          rollback_path = '.rollback-' + run_key
+                          container(previous['api'],['python','/ops/verify_backup.py','--snapshot','/backup/' + snapshot,'--restore','/data/' + rollback_path,'--expected-image',previous['api']])
+                          subpath = rollback_path
+                      write_override(recovery,previous['api'],previous['caddy'],subpath,True)
+                      (recovery / 'release.json').write_text(json.dumps(previous))
+                      compose(recovery,'up','-d','--no-build','--wait')
+                      public_smoke(previous['api'])
+                      promote(recovery)
+                      write_override(recovery,previous['api'],previous['caddy'],subpath,False)
+                      compose(recovery,'up','-d','--no-build','--wait','caddy')
+                      recovered = True
+              except BaseException:
+                  pass
+              print(json.dumps({'deployment':'failed','rollback_verified':recovered,'failed_state':'retained','details':'withheld'}))
+              raise SystemExit(1)
+          finally:
+              lock.rmdir()
+          '''
+          try:
+              subprocess.run(['ssh-keygen','-l','-f',str(known)],check=True,capture_output=True)
+              # Existing layout only; no provisioning or destructive synchronization.
+              remote_bundle = root + '/incoming-' + run_key + '.tar.gz'
+              subprocess.run(['scp',*ssh,str(bundle),target + ':' + remote_bundle],check=True,capture_output=True,timeout=180)
+              args = shlex.join(['python3','-',root,env['SOURCE_SHA'],checksum,origin,run_key])
+              result = subprocess.run(['ssh',*ssh,target,args],input=remote,text=True,capture_output=True,timeout=1200)
+              for line in result.stdout.splitlines():
+                  report = json.loads(line)
+                  if set(report) <= {'deployment','source_sha','api','backup','rollback_verified','failed_state','details'}:
+                      print(json.dumps(report))
+              if result.returncode: raise SystemExit('Deployment failed; see sanitized rollback status')
+          except (subprocess.SubprocessError, ValueError, OSError):
+              raise SystemExit('Deployment transport or verification failed; private output withheld') from None
+          finally:
+              key.unlink(missing_ok=True)
+              known.unlink(missing_ok=True)
+          PY

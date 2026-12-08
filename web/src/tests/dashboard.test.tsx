@@ -240,7 +240,7 @@ describe('schedule and authorized calendar', () => {
     await ready(); expect(harness.transport.mock.calls.some(([url]) => url === 'https://api.example.test/api/v1/schedule?from=2026-12-08&to=2026-12-10&kind=lab')).toBe(true);
   });
   it('aborts old date-window reads and discards late event snapshots', async () => {
-    const pending = deferred(); const harness = mount('student', ({ url }) => url.pathname === '/api/v1/schedule' && url.searchParams.get('from') === '2026-12-08' ? pending.promise : undefined);
+    const pending = deferred(); const harness = mount('student', ({ url }) => url.pathname === '/api/v1/schedule' && url.searchParams.get('from') === '2026-12-08' && url.searchParams.get('to') === '2026-12-10' ? pending.promise : undefined);
     await openDashboard(); await ready(); change('Schedule from', '2026-12-08'); change('Schedule to (exclusive)', '2026-12-10');
     await userEvent.click(screen.getByRole('button', { name: 'Apply dates' })); const oldSignal = requests(harness, '/schedule').at(-1)?.signal;
     change('Schedule from', '2026-12-09'); await userEvent.click(screen.getByRole('button', { name: 'Apply dates' })); await ready();

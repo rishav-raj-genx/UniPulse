@@ -5,45 +5,452 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
+      CI: 'true'
       HF_HUB_OFFLINE: '1'
       TRANSFORMERS_OFFLINE: '1'
       ALLOW_REMOTE_AI: 'false'
       FREE_TIER_CONFIRMED: 'false'
+      GEMINI_API_KEY: ''
+      GROQ_API_KEY: ''
+      AZURE_SEARCH_API_KEY: ''
+      TELEGRAM_BOT_TOKEN: ''
+      TELEGRAM_WEBHOOK_SECRET: ''
+      WRANGLER_SEND_METRICS: 'false'
+      VITE_API_BASE_URL: https://127.0.0.1:4173
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; node24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2; node24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.12.4'
           python-version: '3.12.13'
+          require-checksums: true
           enable-cache: true
-      - name: Frozen dependencies
-        run: uv sync --frozen --group dev
-      - name: Ephemeral local signing secret
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Pinned pnpm
+        id: pnpm
+        run: |
+          corepack enable pnpm
+          corepack prepare pnpm@11.24.0 --activate
+          echo "store=$(pnpm --dir web store path --silent)" >> "$GITHUB_OUTPUT"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/unipulse-browsers" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.pnpm.outputs.store }}
+            ~/.cache/pnpm
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/models
+          key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/unipulse-browser-zips
+          key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Frozen dependency and image setup
+        run: |
+          uv sync --frozen --group dev
+          uv build --wheel --offline --out-dir "$RUNNER_TEMP/wheels"
+          pnpm --dir web install --frozen-lockfile
+          docker build --target api --tag unipulse-api:local-test --file deploy/Dockerfile .
+          docker pull caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+      - name: Checksum-pinned actionlint
+        run: |
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          curl --fail --location --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz --output "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint" -version
+          "$RUNNER_TEMP/actionlint/actionlint" .github/workflows/ci.yml .github/workflows/deploy-web.yml .github/workflows/deploy-api.yml
+      - name: Verify cached model or explicitly fetch pinned public weights
         run: |
           uv run --no-sync python - <<'PY'
-          import os, secrets
+          import os, secrets, subprocess
           from pathlib import Path
-          with Path(os.environ['GITHUB_ENV']).open('a') as output:
-              output.write('JWT_SECRET=' + secrets.token_urlsafe(48) + '\n')
+          secret = secrets.token_urlsafe(48)
+          path = Path('var/deploy/local.env')
+          path.parent.mkdir(parents=True, exist_ok=True)
+          descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(descriptor, 'w') as output:
+              output.write('JWT_SECRET=' + secret + '\n')
+          subprocess.run(['uv', 'run', '--no-sync', 'unipulse', 'models', 'prepare-local'],
+                         env=dict(os.environ, JWT_SECRET=secret), check=True)
           PY
-      - name: Strict Python checks
+      - name: Verify browser archives and install through loopback mirror
         run: |
-          uv run --no-sync ruff check src tests
-          uv run --no-sync ruff format --check src tests
-          uv run --no-sync mypy --strict src
-      - name: Network-denied deterministic tests
-        run: uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests --ignore=tests/integration
-      - name: noUncitedPolicyClaim
-        run: uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/test_citations.py -k noUncitedPolicyClaim
-      - name: Explicit checksum-pinned public local model preparation
-        run: uv run --no-sync unipulse models prepare-local
-      - name: Real local model CLI integration, network denied
-        run: uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/integration/test_local_embeddings.py
-      - run: git diff --check
+          uv run --no-sync python - <<'PY'
+          import functools, hashlib, http.server, os, subprocess, threading, urllib.request
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'unipulse-browser-zips'
+          artifacts = [
+              ('builds/cft/159.0.8154.6/linux64/chrome-linux64.zip', 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-linux64.zip', '370601106c1b5619aae5f06f7a3fdc60836486135934779461e2a208d777f596'),
+              ('builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip', 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip', '77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458'),
+              ('builds/ffmpeg/1013/ffmpeg-linux.zip', 'https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip', 'ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679'),
+          ]
+          for relative, url, expected in artifacts:
+              target = root / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              if not target.exists():
+                  with urllib.request.urlopen(url, timeout=60) as response, target.open('xb') as output:
+                      while block := response.read(1024 * 1024):
+                          output.write(block)
+              with target.open('rb') as archive:
+                  if hashlib.file_digest(archive, 'sha256').hexdigest() != expected:
+                      raise SystemExit('Browser archive checksum mismatch')
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+          server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+          thread = threading.Thread(target=server.serve_forever, daemon=True)
+          thread.start()
+          try:
+              env = dict(os.environ, PLAYWRIGHT_DOWNLOAD_HOST=f'http://127.0.0.1:{server.server_port}')
+              subprocess.run(['pnpm', '--dir', 'web', 'exec', 'playwright', 'install', '--with-deps', 'chromium'], env=env, check=True)
+          finally:
+              server.shutdown()
+              server.server_close()
+              thread.join()
+          PY
+      - name: Offline Python, L1, loopback, embeddings, OpenAPI and real browser gates
+        run: |
+          restore_network() {
+            for family in iptables ip6tables; do
+              if sudo "$family" -C OUTPUT -j UNIPULSE_OFFLINE 2>/dev/null; then sudo "$family" -D OUTPUT -j UNIPULSE_OFFLINE; fi
+              if sudo "$family" -L UNIPULSE_OFFLINE >/dev/null 2>&1; then
+                sudo "$family" -F UNIPULSE_OFFLINE
+                sudo "$family" -X UNIPULSE_OFFLINE
+              fi
+            done
+          }
+          trap restore_network EXIT
+          for family in iptables ip6tables; do
+            sudo "$family" -N UNIPULSE_OFFLINE
+            sudo "$family" -A UNIPULSE_OFFLINE -o lo -j ACCEPT
+            sudo "$family" -A UNIPULSE_OFFLINE -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+            sudo "$family" -A UNIPULSE_OFFLINE -j REJECT
+            sudo "$family" -I OUTPUT 1 -j UNIPULSE_OFFLINE
+          done
+          uv run --no-sync ruff check src tests scripts
+          uv run --no-sync ruff format --check src tests scripts
+          uv run --no-sync mypy --strict src scripts
+          uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests --ignore=tests/integration --junitxml="$RUNNER_TEMP/unit.xml"
+          uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/test_citations.py -k noUncitedPolicyClaim --junitxml="$RUNNER_TEMP/l1.xml"
+          uv run --no-sync pytest --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost -q tests/test_system.py tests/test_mcp.py -m loopback --junitxml="$RUNNER_TEMP/loopback.xml"
+          uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/integration/test_local_embeddings.py --junitxml="$RUNNER_TEMP/embeddings.xml"
+          uv run --no-sync python scripts/export_openapi.py --check
+          pnpm --dir web lint
+          pnpm --dir web typecheck
+          pnpm --dir web test --reporter=junit --outputFile="$RUNNER_TEMP/web-unit.xml"
+          pnpm --dir web build
+          node scripts/check_bundle.mjs
+          pnpm --dir web e2e
+          uv run --no-sync python - <<'PY'
+          import json, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          for name in ('unit', 'l1', 'loopback', 'embeddings', 'web-unit'):
+              root = ET.parse(Path(os.environ['RUNNER_TEMP']) / f'{name}.xml').getroot()
+              suites = list(root.iter('testsuite'))
+              if not suites or sum(int(s.get('tests', '0')) for s in suites) == 0 or any(int(s.get('skipped', '0')) for s in suites):
+                  raise SystemExit(f'Required {name} tests missing or skipped')
+          stats = json.loads(Path('web/playwright-report/results.json').read_text())['stats']
+          if stats['expected'] != 15 or any(stats[key] for key in ('skipped', 'unexpected', 'flaky')):
+              raise SystemExit('Required real browser gate incomplete')
+          PY
+      - name: Container packaging build
+        run: |
+          docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml config --quiet
+          docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml build
+          git diff --exit-code
+          git diff --check
+      - name: Sanitize failure evidence
+        if: failure()
+        run: |
+          python - <<'PY'
+          import json, math, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          def count(value):
+              if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < 10**12:
+                  raise SystemExit('Invalid report count; raw report not uploaded')
+              return value
+          result = {'python': {}, 'browser': {'available': False}}
+          for name in ('unit', 'l1', 'loopback', 'embeddings', 'web-unit'):
+              path = Path(os.environ['RUNNER_TEMP']) / f'{name}.xml'
+              if path.is_file():
+                  suites = list(ET.parse(path).getroot().iter('testsuite'))
+                  result['python'][name] = {key: sum(int(s.get(key, '0')) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
+              else:
+                  result['python'][name] = {'available': False}
+          path = Path('web/playwright-report/results.json')
+          if path.is_file():
+              stats = json.loads(path.read_text())['stats']
+              result['browser'] = {'available': True, **{key: count(stats[key]) for key in ('expected', 'skipped', 'unexpected', 'flaky', 'duration')}}
+          Path(os.environ['RUNNER_TEMP'], 'sanitized-failure.json').write_text(json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: sanitized-failure-${{ github.run_id }}
+          path: ${{ runner.temp }}/sanitized-failure.json
+          retention-days: 3
+          if-no-files-found: error
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.4'
+          python-version: '3.12.13'
+          require-checksums: true
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Isolate advisory environment
+        run: echo "UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/audit-venv" >> "$GITHUB_ENV"
+      - name: Frozen third-party advisory environment
+        run: |
+          corepack enable pnpm
+          corepack prepare pnpm@11.24.0 --activate
+          uv sync --frozen --group dev --no-install-project
+          pnpm --dir web install --frozen-lockfile
+      - name: Explicit network advisory requests, no ignores
+        run: |
+          uv run --no-sync pip-audit --strict
+          pnpm --dir web audit --prod --audit-level high
+  container_smoke:
+    needs: python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      ALLOW_REMOTE_AI: 'false'
+      FREE_TIER_CONFIRMED: 'false'
+      WRANGLER_SEND_METRICS: 'false'
+      VITE_API_BASE_URL: https://127.0.0.1:4173
+      COMPOSE_PROJECT_NAME: unipulse-p54
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.4'
+          python-version: '3.12.13'
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Pinned pnpm
+        id: pnpm
+        run: |
+          corepack enable pnpm
+          corepack prepare pnpm@11.24.0 --activate
+          echo "store=$(pnpm --dir web store path --silent)" >> "$GITHUB_OUTPUT"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/unipulse-browsers" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.pnpm.outputs.store }}
+            ~/.cache/pnpm
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/pnpm-lock.yaml', 'web/pnpm-workspace.yaml') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: var/models
+          key: model-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('data/models.lock.json', 'uv.lock') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/unipulse-browser-zips
+          key: browser-zips-linux-x64-1255-1013-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Frozen dependency and image setup
+        run: |
+          uv sync --frozen --group dev
+          uv build --wheel --offline --out-dir "$RUNNER_TEMP/wheels"
+          pnpm --dir web install --frozen-lockfile
+          docker build --target api --tag unipulse-api:local-test --file deploy/Dockerfile .
+          docker pull caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+      - name: Checksum-pinned actionlint
+        run: |
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          curl --fail --location --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz --output "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint" -version
+          "$RUNNER_TEMP/actionlint/actionlint" .github/workflows/ci.yml .github/workflows/deploy-web.yml .github/workflows/deploy-api.yml
+      - name: Verify cached model or explicitly fetch pinned public weights
+        run: |
+          uv run --no-sync python - <<'PY'
+          import os, secrets, subprocess
+          from pathlib import Path
+          secret = secrets.token_urlsafe(48)
+          path = Path('var/deploy/local.env')
+          path.parent.mkdir(parents=True, exist_ok=True)
+          descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(descriptor, 'w') as output:
+              output.write('JWT_SECRET=' + secret + '\n')
+          subprocess.run(['uv', 'run', '--no-sync', 'unipulse', 'models', 'prepare-local'],
+                         env=dict(os.environ, JWT_SECRET=secret), check=True)
+          PY
+      - name: Verify browser archives and install through loopback mirror
+        run: |
+          uv run --no-sync python - <<'PY'
+          import functools, hashlib, http.server, os, subprocess, threading, urllib.request
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'unipulse-browser-zips'
+          artifacts = [
+              ('builds/cft/159.0.8154.6/linux64/chrome-linux64.zip', 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-linux64.zip', '370601106c1b5619aae5f06f7a3fdc60836486135934779461e2a208d777f596'),
+              ('builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip', 'https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip', '77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458'),
+              ('builds/ffmpeg/1013/ffmpeg-linux.zip', 'https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip', 'ee986434d158f74fb5d9c5ff1092026ceedb63f324fe90b5be89460926b7b679'),
+          ]
+          for relative, url, expected in artifacts:
+              target = root / relative
+              target.parent.mkdir(parents=True, exist_ok=True)
+              if not target.exists():
+                  with urllib.request.urlopen(url, timeout=60) as response, target.open('xb') as output:
+                      while block := response.read(1024 * 1024):
+                          output.write(block)
+              with target.open('rb') as archive:
+                  if hashlib.file_digest(archive, 'sha256').hexdigest() != expected:
+                      raise SystemExit('Browser archive checksum mismatch')
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
+          server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+          thread = threading.Thread(target=server.serve_forever, daemon=True)
+          thread.start()
+          try:
+              env = dict(os.environ, PLAYWRIGHT_DOWNLOAD_HOST=f'http://127.0.0.1:{server.server_port}')
+              subprocess.run(['pnpm', '--dir', 'web', 'exec', 'playwright', 'install', '--with-deps', 'chromium'], env=env, check=True)
+          finally:
+              server.shutdown()
+              server.server_close()
+              thread.join()
+          PY
+      - name: Prepare disposable corpus and explicitly import verified models
+        run: |
+          echo "UNIPULSE_SMOKE_STATE=$RUNNER_TEMP/stack/state.json" >> "$GITHUB_ENV"
+          echo "UNIPULSE_LOCAL_ENV_FILE=$RUNNER_TEMP/stack/runtime.env" >> "$GITHUB_ENV"
+          uv run --no-sync python scripts/smoke.py --prepare-local "$RUNNER_TEMP/stack"
+          tar --exclude='./documents/.*' -C "$RUNNER_TEMP/stack/data" -cf "$RUNNER_TEMP/state.tar" .
+          UNIPULSE_LOCAL_ENV_FILE="$RUNNER_TEMP/stack/runtime.env" docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml run --rm -T --no-deps --entrypoint tar api -xf - -C /data < "$RUNNER_TEMP/state.tar"
+      - name: Required packaged smoke and real Caddy browser gate
+        run: |
+          restore_network() {
+            for family in iptables ip6tables; do
+              if sudo "$family" -C OUTPUT -j UNIPULSE_OFFLINE 2>/dev/null; then sudo "$family" -D OUTPUT -j UNIPULSE_OFFLINE; fi
+              if sudo "$family" -L UNIPULSE_OFFLINE >/dev/null 2>&1; then
+                sudo "$family" -F UNIPULSE_OFFLINE
+                sudo "$family" -X UNIPULSE_OFFLINE
+              fi
+            done
+          }
+          cleanup() {
+            restore_network
+            docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml down
+          }
+          trap cleanup EXIT
+          docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up -d --build --wait
+          cid=$(docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml ps -q caddy)
+          peer=$(docker inspect --format '{{(index .NetworkSettings.Networks "unipulse-p54_edge").IPAddress}}' "$cid")
+          test -n "$peer"
+          for family in iptables ip6tables; do
+            sudo "$family" -N UNIPULSE_OFFLINE
+            sudo "$family" -A UNIPULSE_OFFLINE -o lo -j ACCEPT
+            sudo "$family" -A UNIPULSE_OFFLINE -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+            if [ "$family" = iptables ]; then sudo "$family" -A UNIPULSE_OFFLINE -d "$peer/32" -p tcp --dport 80 -j ACCEPT; fi
+            sudo "$family" -A UNIPULSE_OFFLINE -j REJECT
+            sudo "$family" -I OUTPUT 1 -j UNIPULSE_OFFLINE
+          done
+          uv run --no-sync python scripts/smoke.py --base-url http://127.0.0.1:8080 --profile local > "$RUNNER_TEMP/container-smoke.json"
+          cat "$RUNNER_TEMP/container-smoke.json"
+          E2E_BASE_URL=http://127.0.0.1:8080 E2E_USE_EXISTING_SERVER=1 pnpm --dir web e2e
+          uv run --no-sync python - <<'PYCODE'
+          import json
+          from pathlib import Path
+          stats = json.loads(Path('web/playwright-report/results.json').read_text())['stats']
+          if stats['expected'] != 15 or any(stats[key] for key in ('skipped', 'unexpected', 'flaky')):
+              raise SystemExit('Required Caddy browser gate incomplete')
+          PYCODE
+      - name: Seal the exact tested runtime images and operator scripts
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/api-release/ops"
+          cp scripts/backup.py scripts/verify_backup.py scripts/smoke.py "$RUNNER_TEMP/api-release/ops/"
+          cp deploy/compose.yaml "$RUNNER_TEMP/api-release/compose.yaml"
+          cp deploy/Caddyfile "$RUNNER_TEMP/api-release/Caddyfile"
+          docker save unipulse-api:local-test unipulse-caddy:local-test | gzip -1 > "$RUNNER_TEMP/api-release/images.tar.gz"
+          uv run --no-sync python - <<'PYCODE'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP']) / 'api-release'
+          def identity(name):
+              return subprocess.check_output(['docker', 'image', 'inspect', name, '--format', '{{.Id}}'], text=True).strip()
+          files = {}
+          for path in root.rglob('*'):
+              if path.is_file():
+                  with path.open('rb') as source:
+                      files[path.relative_to(root).as_posix()] = hashlib.file_digest(source, 'sha256').hexdigest()
+          manifest = dict(source_sha=os.environ['SOURCE_SHA'], api=identity('unipulse-api:local-test'), caddy=identity('unipulse-caddy:local-test'), files=files)
+          (root / 'release.json').write_text(json.dumps(manifest))
+          PYCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-release-${{ github.sha }}
+          path: ${{ runner.temp }}/api-release
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+      - name: Sanitize failure evidence
+        if: failure()
+        run: |
+          python - <<'PY'
+          import json, math, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          def count(value):
+              if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value < 10**12:
+                  raise SystemExit('Invalid report count; raw report not uploaded')
+              return value
+          result = {'python': {}, 'browser': {'available': False}}
+          for name in ('unit', 'l1', 'loopback', 'embeddings', 'web-unit'):
+              path = Path(os.environ['RUNNER_TEMP']) / f'{name}.xml'
+              if path.is_file():
+                  suites = list(ET.parse(path).getroot().iter('testsuite'))
+                  result['python'][name] = {key: sum(int(s.get(key, '0')) for s in suites) for key in ('tests', 'failures', 'errors', 'skipped')}
+              else:
+                  result['python'][name] = {'available': False}
+          path = Path('web/playwright-report/results.json')
+          if path.is_file():
+              stats = json.loads(path.read_text())['stats']
+              result['browser'] = {'available': True, **{key: count(stats[key]) for key in ('expected', 'skipped', 'unexpected', 'flaky', 'duration')}}
+          Path(os.environ['RUNNER_TEMP'], 'sanitized-failure.json').write_text(json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: sanitized-container-failure-${{ github.run_id }}
+          path: ${{ runner.temp }}/sanitized-failure.json
+          retention-days: 3
+          if-no-files-found: error

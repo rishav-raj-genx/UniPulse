@@ -38,6 +38,7 @@ dev = [
     "httpx2>=2.18.0",
     "mcp==2.3.0",
     "jsonschema>=4.20,<5",
+    "pip-audit==2.10.1",
 ]
 
 [project.scripts]

@@ -293,9 +293,11 @@ def test_workflow_structure_and_named_l1_gate() -> None:
     assert content["permissions"] == {"contents": "read"}
     steps = content["jobs"]["python"]["steps"]
     actions = [step["uses"] for step in steps if "uses" in step]
-    assert len(actions) == 2 and all(
+    assert len(actions) >= 2 and all(
         re.fullmatch(r"[^@]+@[0-9a-f]{40}", action) for action in actions
     )
+    assert any(action.startswith("actions/checkout@") for action in actions)
+    assert any(action.startswith("astral-sh/setup-uv@") for action in actions)
     commands = "\n".join(step.get("run", "") for step in steps)
     assert "uv sync --frozen --group dev" in commands
     assert "tests/test_citations.py -k noUncitedPolicyClaim" in commands

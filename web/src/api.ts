@@ -38,6 +38,16 @@ export function resolveApiOrigin(value: unknown, production: boolean): string {
   if (typeof input !== 'string' || !input || input.trim() !== input || /[\\\s]/.test(input)) {
     throw new ApiError('configuration', 'Set a valid VITE_API_BASE_URL API origin.');
   }
+  if (input === 'local-loopback') {
+    if (typeof globalThis.location === 'undefined') return input;
+    try {
+      const local = new URL(globalThis.location.origin);
+      if (local.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(local.hostname)) throw new Error();
+      return local.origin;
+    } catch {
+      throw new ApiError('configuration', 'Local packaging requires an HTTP loopback origin.');
+    }
+  }
   try {
     const url = new URL(input);
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);

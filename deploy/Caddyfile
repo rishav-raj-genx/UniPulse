@@ -1,0 +1,35 @@
+{
+	admin off
+	email {$ACME_EMAIL}
+	grace_period 30s
+}
+
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /health/live "ok" 200
+}
+
+{$API_DOMAIN} {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	@api path /api /api/* /mcp /mcp/* /webhooks /webhooks/* /health /health/* /openapi.json
+	handle @api {
+		header >Cache-Control "private, no-store"
+		reverse_proxy api:8000 {
+			header_up -Forwarded
+			header_up -Via
+		}
+	}
+
+	handle {
+		header Cache-Control no-store
+		respond "Not found" 404
+	}
+}
