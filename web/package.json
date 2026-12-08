@@ -4,18 +4,27 @@
   "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@11.24.0",
-  "engines": { "node": "24.19.0", "pnpm": "11.24.0" },
+  "engines": {
+    "node": "24.19.0",
+    "pnpm": "11.24.0"
+  },
   "scripts": {
     "dev": "vite --host localhost",
-    "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "lint": "eslint src vite.config.ts eslint.config.js --max-warnings 0 && eslint playwright.config.ts e2e --max-warnings 0 --parser-options '{\"project\":false,\"projectService\":{\"defaultProject\":\"tsconfig.node.json\",\"allowDefaultProject\":[\"playwright.config.ts\",\"e2e/*.ts\"]}}'",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --ignoreConfig --types node --noEmit --strict --noUncheckedIndexedAccess --exactOptionalPropertyTypes --noUnusedLocals --noUnusedParameters --target ES2023 --module ESNext --moduleResolution Bundler --esModuleInterop --skipLibCheck playwright.config.ts e2e/*.ts",
     "test": "vitest run",
     "build": "pnpm typecheck && vite build",
-    "preview": "vite preview --host localhost"
+    "preview": "vite preview --host localhost",
+    "e2e": "playwright test"
   },
-  "dependencies": { "react": "19.3.1", "react-dom": "19.3.1" },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",

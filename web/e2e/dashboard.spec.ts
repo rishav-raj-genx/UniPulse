@@ -1,0 +1,190 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { calculateAttendance, calculateScenario, projectAttendance, validCount } from '../src/attendance';
+import { isAttendanceResult } from '../src/types';
+import type { AttendanceScenario } from '../src/types';
+import { test, expect, signIn, dashboard, ask, record, list, text, token } from '../playwright.config';
+
+test('student counts persist in SQLite; golden scenario, conflicts, real ICS/PDF and logout', async ({ page, harness }, testInfo) => {
+  await signIn(page);
+  const bearer = await token(page);
+  const goldenFile = record(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../tests/fixtures/attendance.json'), 'utf8')) as unknown);
+  const goldens = list(goldenFile.cases).map(record);
+  const below = goldens.find((item) => item.id === 'below_75');
+  const exact = goldens.find((item) => item.id === 'exact_75');
+  if (!below || !exact) throw new Error('Missing shared attendance goldens');
+  const start = performance.now();
+  await dashboard(page);
+  const usableMs = performance.now() - start;
+  expect(usableMs).toBeLessThanOrEqual(3000);
+  await testInfo.attach('dashboard-timing.json', { body: JSON.stringify({ openDashboardToUsableMs: usableMs, navigation: await page.evaluate(() => performance.getEntriesByType('navigation').map((entry) => entry.toJSON() as unknown)) }), contentType: 'application/json' });
+  await page.getByRole('textbox', { name: 'Course ID', exact: true }).fill('BROWSER_MATH');
+  await page.getByRole('textbox', { name: 'Classes held', exact: true }).fill('40');
+  await page.getByRole('textbox', { name: 'Classes attended', exact: true }).fill('29');
+  const saved = page.waitForResponse((item) => item.url().endsWith('/attendance/BROWSER_MATH') && item.request().method() === 'PUT');
+  await page.getByRole('button', { name: 'Save entered counts' }).click();
+  const savedResponse = await saved;
+  expect(savedResponse.status()).toBe(200);
+  expect(record(await savedResponse.json() as unknown).calculation).toEqual(below.expected);
+  await expect(page.getByRole('button', { name: 'Edit BROWSER_MATH' })).toBeVisible();
+  const navigating = performance.now();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'You’re connected.' })).toBeVisible();
+  expect((await token(page)) === bearer).toBe(true);
+  await dashboard(page);
+  const navigationUsableMs = performance.now() - navigating;
+  expect(navigationUsableMs).toBeLessThanOrEqual(3000);
+  await testInfo.attach('production-navigation-timing.json', { body: JSON.stringify({ navigationToDashboardUsableMs: navigationUsableMs }), contentType: 'application/json' });
+  await page.getByRole('button', { name: 'Edit BROWSER_MATH' }).click();
+  await expect(page.getByRole('textbox', { name: 'Classes attended', exact: true })).toHaveValue('29');
+  await page.getByRole('slider', { name: 'Future attended' }).focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const result = page.getByLabel('Hypothetical results').getByRole('definition');
+  expect(record(exact.expected).recovery_classes).toBe(0);
+  expect(record(exact.expected).current_pct).toBe(75);
+  await expect(result.first()).toHaveText('75%');
+  await expect(result.nth(1)).toHaveText('0');
+  await expect(page.getByText('Scenario matches the server.', { exact: true })).toBeVisible();
+  await page.getByLabel('Schedule from').fill('2030-01-07');
+  await page.getByLabel('Schedule to (exclusive)').fill('2030-01-12');
+  await page.getByRole('button', { name: 'Apply dates' }).click();
+  await expect(page.getByRole('heading', { name: '3 schedule conflicts' })).toBeVisible();
+  const conflict = page.getByRole('link', { name: /Synthetic: Example exam clash/ }).first();
+  await conflict.click();
+  await expect(page.getByRole('article', { name: 'Synthetic: Example exam clash' })).toBeFocused();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download .ics' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('unipulse.ics');
+  const path = testInfo.outputPath('downloaded-unipulse.ics');
+  await download.saveAs(path);
+  expect(readFileSync(path, 'utf8')).toContain('BEGIN:VCALENDAR');
+  const answer = await ask(page);
+  expect(answer.mode).toBe('extractive'); expect(answer.cache_hit).toBe(false);
+  expect(text(answer.text)).toContain('73%');
+  await page.getByRole('button', { name: 'View source BROWSER_PUBLIC, page 2' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Authorized source' });
+  await expect(dialog.getByText(/version 1 · physical page 2/)).toBeVisible();
+  await expect(dialog.getByLabel('Authorized page text')).toContainText('73%');
+  const pdfResponse = page.waitForResponse((item) => item.url().endsWith('/documents/BROWSER_PUBLIC/file'));
+  await dialog.getByRole('button', { name: 'Open private PDF' }).click();
+  const pdf = await pdfResponse;
+  expect(pdf.status()).toBe(200); expect(pdf.headers()['content-type']).toBe('application/pdf');
+  const pdfPath = testInfo.outputPath('authorized-page2.pdf');
+  const { writeFileSync } = await import('node:fs'); writeFileSync(pdfPath, await pdf.body());
+  await expect(dialog.getByTitle('Private PDF, physical page 2')).toHaveAttribute('src', /^blob:https:\/\/127\.0\.0\.1:4173\/.+#page=2$/);
+  const frameUrl = await dialog.getByTitle('Private PDF, physical page 2').getAttribute('src');
+  if (frameUrl === null) throw new Error('Missing authorized Blob frame');
+  harness.allowAbort(new URL(frameUrl).pathname);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start a student session' })).toBeVisible();
+  await expect(page.getByText('73%', { exact: false })).toHaveCount(0);
+});
+
+test('durable mutation and download bytes are independently parsed', async ({ page, context, harness }, testInfo) => {
+  await signIn(page); await dashboard(page);
+  const before = record(harness.control('snapshot'));
+  expect(list(before.attendance)).toEqual([]);
+  await page.getByLabel('Course ID', { exact: true }).fill('DURABLE');
+  await page.getByLabel('Classes held', { exact: true }).fill('40');
+  await page.getByLabel('Classes attended', { exact: true }).fill('29');
+  await page.getByRole('button', { name: 'Save entered counts' }).click();
+  await expect(page.getByRole('button', { name: 'Edit DURABLE' })).toBeVisible();
+  const persisted = list(record(harness.control('snapshot')).attendance).map(record);
+  expect(persisted).toHaveLength(1); expect(persisted[0]).toMatchObject({ course_id: 'DURABLE', held: 40, attended: 29, version: 1 });
+  await page.reload(); await dashboard(page);
+  await expect(page.getByRole('button', { name: 'Edit DURABLE' })).toBeVisible();
+  const noOp = record(harness.control('snapshot')).attendance;
+  const other = await context.newPage();
+  try {
+    await signIn(other); await dashboard(other);
+    await expect(other.getByText('No saved courses yet.', { exact: true })).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Edit DURABLE' })).toHaveCount(0);
+    expect(record(harness.control('snapshot')).attendance).toEqual(noOp);
+  } finally { await other.close(); }
+  await page.getByRole('button', { name: 'Edit DURABLE' }).click();
+  await page.getByRole('slider', { name: 'Future missed' }).press('ArrowRight');
+  await expect(page.getByText('Scenario matches the server.', { exact: true })).toBeVisible();
+  expect(record(harness.control('snapshot')).attendance).toEqual(noOp);
+  await page.getByLabel('Schedule from').fill('2030-01-07');
+  await page.getByLabel('Schedule to (exclusive)').fill('2030-01-12');
+  await page.getByRole('button', { name: 'Apply dates' }).click();
+  await expect(page.getByRole('heading', { name: '3 schedule conflicts' })).toBeVisible();
+  const downloading = page.waitForEvent('download'); await page.getByRole('button', { name: 'Download .ics' }).click();
+  const calendar = await downloading; const icsPath = testInfo.outputPath('parsed-calendar.ics'); await calendar.saveAs(icsPath);
+  const parsed = list(harness.control('parse-ics', icsPath)).map(record);
+  expect(parsed).toHaveLength(6); expect(new Set(parsed.map((entry) => entry.uid)).size).toBe(6);
+  expect(parsed.some((entry) => entry.start === '2030-01-07T04:30:00+00:00')).toBe(true);
+  expect(parsed.some((entry) => entry.start === '2030-01-10' && entry.end === '2030-01-11')).toBe(true);
+  await ask(page);
+  await page.getByRole('button', { name: 'View source BROWSER_PUBLIC, page 2' }).first().click();
+  const response = page.waitForResponse((item) => item.url().endsWith('/documents/BROWSER_PUBLIC/file'));
+  await page.getByRole('button', { name: 'Open private PDF' }).click();
+  const pdf = await response; const path = testInfo.outputPath('parsed-source.pdf');
+  const { writeFileSync } = await import('node:fs'); writeFileSync(path, await pdf.body());
+  const parsedPdf = record(harness.control('parse-pdf', path));
+  expect(parsedPdf.pages).toBe(2); expect(list(parsedPdf.text)[1]).toContain('73%');
+  await testInfo.attach('parsed-downloads.json', { body: JSON.stringify({ calendar: parsed, pdf: parsedPdf }, null, 2), contentType: 'application/json' });
+});
+
+
+test('real stale version rejection preserves the draft and requires explicit reload/reapply/save', async ({ page, harness }) => {
+  await signIn(page); await dashboard(page);
+  await page.getByLabel('Course ID', { exact: true }).fill('STALE');
+  await page.getByLabel('Classes held', { exact: true }).fill('40'); await page.getByLabel('Classes attended', { exact: true }).fill('29');
+  await page.getByRole('button', { name: 'Save entered counts' }).click();
+  await expect(page.getByRole('button', { name: 'Edit STALE' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit STALE' }).click();
+  const response = await page.request.put('/api/v1/attendance/STALE', { headers: { Authorization: `Bearer ${await token(page)}` }, data: { classes_held: 40, classes_attended: 30, min_required_pct: 75, expected_version: 1 } });
+  expect(response.status()).toBe(200);
+  const prior = record(harness.control('snapshot')).attendance;
+  harness.allow('/api/v1/attendance/STALE', 409);
+  await page.getByRole('button', { name: 'Save entered counts' }).click();
+  await expect(page.getByRole('button', { name: 'Reload latest counts' })).toBeVisible();
+  expect(record(harness.control('snapshot')).attendance).toEqual(prior);
+  await page.getByRole('button', { name: 'Reload latest counts' }).click();
+  await page.getByRole('button', { name: 'Reapply my edits' }).click();
+  expect(record(harness.control('snapshot')).attendance).toEqual(prior);
+  await page.getByRole('button', { name: 'Save entered counts' }).click();
+  await expect(page.getByText(/Saved STALE, version 3/)).toBeVisible();
+  expect(list(record(harness.control('snapshot')).attendance).map(record)[0]).toMatchObject({ attended: 29, version: 3 });
+});
+
+
+test('all shared golden objects match TypeScript and real REST without persisting scenarios', async ({ page, harness }, testInfo) => {
+  await signIn(page);
+  const goldenFile = record(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../tests/fixtures/attendance.json'), 'utf8')) as unknown);
+  const cases = [...list(goldenFile.cases).map((value) => ({ value: record(value), scenario: false })), ...list(goldenFile.scenario_cases).map((value) => ({ value: record(value), scenario: true }))];
+  expect(cases).toHaveLength(21);
+  const before = record(harness.control('snapshot'));
+  const bearer = await token(page);
+  const results: Record<string, unknown>[] = [];
+  for (const { value, scenario } of cases) {
+    const raw = record(value.input);
+    if (!validCount(raw.classes_held) || !validCount(raw.classes_attended) || !isAttendanceResult(value.expected)) throw new Error('Invalid shared attendance golden');
+    const input: AttendanceScenario = { classes_held: raw.classes_held, classes_attended: raw.classes_attended };
+    for (const key of ['min_required_pct', 'future_attended', 'future_missed'] as const) {
+      if (raw[key] !== undefined) {
+        const number = raw[key];
+        if (typeof number !== 'number') throw new Error('Invalid golden numeric input');
+        input[key] = number;
+      }
+    }
+    const local = scenario ? calculateScenario(input) : calculateAttendance(input);
+    const response = await page.request.post('/api/v1/attendance/calculate', { headers: { Authorization: `Bearer ${bearer}` }, data: scenario ? projectAttendance(input) : input });
+    expect(response.status()).toBe(200);
+    const server: unknown = await response.json();
+    expect(isAttendanceResult(server)).toBe(true);
+    expect(local).toEqual(value.expected); expect(server).toEqual(value.expected);
+    results.push({ id: text(value.id), expected: value.expected, local, server });
+  }
+  const after = record(harness.control('snapshot'));
+  for (const key of ['attendance', 'events', 'cache', 'generation', 'sessions'] as const) expect(after[key]).toEqual(before[key]);
+  await testInfo.attach('golden-parity.json', { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+});

@@ -111,6 +111,89 @@ export interface Conflict {
 export interface ScheduleWindow { from: string; to: string; kind?: EventKind }
 export interface CalendarDownload { blob: Blob; filename: string }
 
+export const ABSTENTION = 'Not specified in indexed circulars.';
+export const degradedReasons = [
+  'PROVIDER_UNAVAILABLE', 'PROVIDER_CONFIGURATION', 'PROVIDER_DISABLED', 'FREE_ELIGIBILITY_UNVERIFIED',
+  'MODEL_CAPABILITY_UNVERIFIED', 'PROVIDER_RATE_LIMIT', 'PROVIDER_503', 'PROVIDER_TIMEOUT',
+  'PROVIDER_INVALID_RESPONSE', 'PROVIDER_CIRCUIT_OPEN', 'CORPUS_CHANGED', 'LOCAL_MODEL_UNAVAILABLE',
+  'EMBEDDING_MISMATCH', 'AZURE_UNAVAILABLE', 'AZURE_CONFIGURATION', 'AZURE_STALE', 'SEMANTIC_UNAVAILABLE',
+] as const;
+export type DegradedReason = typeof degradedReasons[number];
+export interface Citation {
+  doc_id: string; page: number; chunk_id: string; document_version: number; title: string; excerpt: string;
+}
+interface AnswerMetadata {
+  text: string; citations: Citation[]; cache_hit: boolean; corpus_generation: number;
+  degraded_reason: DegradedReason | null; trace_id: string;
+}
+export type Answer = AnswerMetadata & (
+  | { mode: 'generated'; provider: 'gemini' | 'groq'; model: string }
+  | { mode: 'extractive' | 'abstained'; provider: null; model: null }
+);
+export interface ChatQuestion { question: string }
+export interface DocumentPage {
+  doc_id: string; page: number; document_version: number; title: string; text: string;
+  provenance: Provenance; source_url: string | null; pdf_endpoint: string;
+}
+
+export function trimQuestion(value: string): string {
+  const whitespace = (point: string): boolean => {
+    const code = point.codePointAt(0) ?? -1;
+    return (code >= 9 && code <= 13) || (code >= 28 && code <= 32) || code === 133 || code === 160 || code === 5760 ||
+      (code >= 8192 && code <= 8202) || code === 8232 || code === 8233 || code === 8239 || code === 8287 || code === 12288;
+  };
+  const points = Array.from(value); let start = 0; let end = points.length;
+  while (start < end && whitespace(points[start] ?? '')) start++;
+  while (end > start && whitespace(points[end - 1] ?? '')) end--;
+  return points.slice(start, end).join('');
+}
+export function normalizeQuestion(value: string): string {
+  const question = trimQuestion(value);
+  const points = Array.from(question);
+  if (points.length < 1 || points.length > 500 || points.some((point) => {
+    const code = point.codePointAt(0) ?? 0; return code >= 0xd800 && code <= 0xdfff;
+  })) throw new Error('Enter a question of 1–500 Unicode code points after trimming.');
+  return question;
+}
+
+export function isDocumentId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Z0-9_-]{1,64}$/.test(value);
+}
+export function isCitation(value: unknown): value is Citation {
+  return isRecord(value) && exactKeys(value, ['doc_id', 'page', 'chunk_id', 'document_version', 'title', 'excerpt']) &&
+    isDocumentId(value.doc_id) && isDocumentId(value.chunk_id) && integer(value.page, 1, 300) && integer(value.document_version, 1) &&
+    typeof value.title === 'string' && Array.from(value.title).length >= 1 && Array.from(value.title).length <= 120 &&
+    typeof value.excerpt === 'string' && Array.from(value.excerpt).length >= 1 && Array.from(value.excerpt).length <= 1200;
+}
+export function citationForTag(tag: string, citations: readonly Citation[]): Citation | undefined {
+  const match = /^\[([A-Z0-9_-]{1,64}):p\.([1-9][0-9]{0,2})\]$/.exec(tag);
+  return match ? citations.find((citation) => citation.doc_id === match[1] && citation.page === Number(match[2])) : undefined;
+}
+export function isAnswer(value: unknown): value is Answer {
+  if (!isRecord(value) || !exactKeys(value, ['text', 'citations', 'mode', 'provider', 'model', 'cache_hit', 'corpus_generation', 'degraded_reason', 'trace_id']) ||
+    typeof value.text !== 'string' || Array.from(value.text).length < 1 || Array.from(value.text).length > 4000 ||
+    !Array.isArray(value.citations) || value.citations.length > 64 || !value.citations.every(isCitation) ||
+    new Set(value.citations.map((citation) => citation.chunk_id)).size !== value.citations.length ||
+    typeof value.cache_hit !== 'boolean' || !integer(value.corpus_generation) ||
+    !(value.degraded_reason === null || degradedReasons.some((reason) => reason === value.degraded_reason)) ||
+    typeof value.trace_id !== 'string' || !/^[a-f0-9]{32}$/.test(value.trace_id)) return false;
+  if (value.mode === 'abstained') return value.text === ABSTENTION && value.citations.length === 0 && value.provider === null && value.model === null;
+  if (value.text.includes(ABSTENTION) || value.citations.length === 0) return false;
+  const text = value.text;
+  const citations = value.citations;
+  const tags = text.match(/\[[^\]\r\n]*:p\.[^\]\r\n]*\]/g) ?? [];
+  if (tags.length === 0 || tags.some((tag) => !citationForTag(tag, citations)) || citations.some((citation) => !text.includes(`[${citation.doc_id}:p.${String(citation.page)}]`))) return false;
+  if (citations.some((citation) => citations.some((other) => other.doc_id === citation.doc_id && other.document_version !== citation.document_version))) return false;
+  return value.mode === 'extractive' ? value.provider === null && value.model === null
+    : value.mode === 'generated' && (value.provider === 'gemini' || value.provider === 'groq') && typeof value.model === 'string' && value.model.length > 0;
+}
+export function isDocumentPage(value: unknown): value is DocumentPage {
+  return isRecord(value) && exactKeys(value, ['doc_id', 'page', 'document_version', 'title', 'text', 'provenance', 'source_url', 'pdf_endpoint']) &&
+    isDocumentId(value.doc_id) && integer(value.page, 1, 300) && integer(value.document_version, 1) &&
+    typeof value.title === 'string' && typeof value.text === 'string' && isProvenance(value.provenance) &&
+    (value.source_url === null || typeof value.source_url === 'string') && value.pdf_endpoint === `/api/v1/documents/${value.doc_id}/file`;
+}
+
 export function isCourseId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Z0-9_-]{1,32}$/.test(value);
 }

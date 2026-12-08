@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient, ApiError, resolveApiOrigin } from '../api';
-import { isCapabilities, isPublicPrincipal, isTokenResponse } from '../types';
-import type { PublicPrincipal } from '../types';
+import { ApiClient, ApiError, dashboardSession, resolveApiOrigin } from '../api';
+import { ABSTENTION, citationForTag, isAnswer, isCapabilities, isDocumentPage, isPublicPrincipal, isTokenResponse, normalizeQuestion, trimQuestion } from '../types';
+import type { Answer, Citation, DocumentPage, PublicPrincipal } from '../types';
 
 const principal: PublicPrincipal = {
   subject: '00000000-0000-4000-8000-000000000001', role: 'student', branch: 'CSE_AIML', semester: 3,
@@ -13,6 +13,18 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 
 describe('API configuration', () => {
+  it('binds the default native transport to globalThis', async () => {
+    const transport = vi.fn(function (this: unknown): Promise<Response> {
+      if (this !== globalThis) throw new TypeError('Illegal invocation');
+      return Promise.resolve(json(token));
+    });
+    vi.stubGlobal('fetch', transport);
+    const api = new ApiClient('https://api.example.test');
+    const response = await api.login({ role: 'student', payload: { branch: 'CSE_AIML', semester: 3 } }, signal());
+    expect(response.principal).toEqual(principal);
+    expect(transport).toHaveBeenCalledOnce();
+  });
+
   it('uses loopback only in development and an explicit HTTPS production origin', () => {
     expect(resolveApiOrigin(undefined, false)).toBe('http://localhost:8000');
     expect(resolveApiOrigin('http://127.0.0.1:8000/', false)).toBe('http://127.0.0.1:8000');
@@ -38,6 +50,90 @@ describe('API configuration', () => {
     expect(JSON.stringify(options.define)).not.toContain('canary');
     const source = await import('../api?raw');
     expect(source.default).not.toMatch(/process\.env|import\.meta\.env|loadEnv/);
+  });
+});
+
+const testCitation: Citation = { doc_id: 'SYNTHETIC', page: 2, chunk_id: 'CHUNK_A', document_version: 1, title: 'Synthetic circular', excerpt: 'Synthetic laboratory target is 75%.' };
+const testAnswer: Answer = { text: 'Synthetic laboratory target is 75%. [SYNTHETIC:p.2]', citations: [testCitation], mode: 'extractive', provider: null, model: null, cache_hit: false, corpus_generation: 1, degraded_reason: null, trace_id: 'a'.repeat(32) };
+const testPage: DocumentPage = { doc_id: 'SYNTHETIC', page: 2, document_version: 1, title: 'Synthetic circular', text: 'Synthetic laboratory target is 75%.', provenance: 'synthetic', source_url: null, pdf_endpoint: '/api/v1/documents/SYNTHETIC/file' };
+
+describe('chat and source wire contracts', () => {
+  it('accepts actual generated/extractive/degraded/abstained unions', () => {
+    expect(isAnswer(testAnswer)).toBe(true);
+    expect(isAnswer({ ...testAnswer, mode: 'generated', provider: 'groq', model: 'operator-verified-model' })).toBe(true);
+    expect(isAnswer({ ...testAnswer, degraded_reason: 'LOCAL_MODEL_UNAVAILABLE' })).toBe(true);
+    expect(isAnswer({ ...testAnswer, text: ABSTENTION, citations: [], mode: 'abstained' })).toBe(true);
+  });
+  it.each([
+    { ...testAnswer, text: 'An untagged claim.' },
+    { ...testAnswer, text: 'Claim. [HIDDEN:p.2]' },
+    { ...testAnswer, text: 'Claim. [SYNTHETIC:p.0]' },
+    { ...testAnswer, text: 'Claim. [SYNTHETIC:p.301]' },
+    { ...testAnswer, text: 'Claim. [SYNTHETIC:p.2] Another. [HIDDEN:p.1]' },
+    { ...testAnswer, text: ABSTENTION, citations: [] },
+    { ...testAnswer, text: `${ABSTENTION} Extra. [SYNTHETIC:p.2]` },
+    { ...testAnswer, citations: [{ ...testCitation, document_version: true }] },
+    { ...testAnswer, citations: [testCitation, testCitation] },
+    { ...testAnswer, citations: [testCitation, { ...testCitation, chunk_id: 'CHUNK_B', document_version: 2 }] },
+    { ...testAnswer, degraded_reason: 'invented' },
+    { ...testAnswer, role: 'faculty' },
+    { ...testAnswer, mode: 'generated', provider: null, model: null },
+    { ...testAnswer, mode: 'abstained' },
+  ])('rejects inconsistent or invalid citation/answer payloads', (candidate: unknown) => {
+    expect(isAnswer(candidate)).toBe(false);
+  });
+  it('matches exact tags only to typed doc/page objects, including multiple citations', () => {
+    const second: Citation = { ...testCitation, doc_id: 'SECOND', page: 3, chunk_id: 'CHUNK_B' };
+    expect(isAnswer({ ...testAnswer, text: 'Both sources. [SYNTHETIC:p.2] [SECOND:p.3]', citations: [testCitation, second] })).toBe(true);
+    expect(citationForTag('[SYNTHETIC:p.2]', [testCitation])).toEqual(testCitation);
+    expect(citationForTag('[SYNTHETIC:p.02]', [testCitation])).toBeUndefined();
+    expect(citationForTag('[SYNTHETIC:p.3]', [testCitation])).toBeUndefined();
+  });
+  it('counts Unicode code points, matches server whitespace and rejects malformed strings', () => {
+    expect(normalizeQuestion(` \n${'😀'.repeat(500)}\u0085`)).toHaveLength(1000);
+    expect(() => normalizeQuestion('😀'.repeat(501))).toThrow('1–500');
+    expect(() => normalizeQuestion(' \n\u0085')).toThrow();
+    expect(() => normalizeQuestion('\ud800')).toThrow();
+    expect(trimQuestion('\u001c\u0085 hello \u3000')).toBe('hello');
+    expect(trimQuestion('\ufeffhello')).toBe('\ufeffhello');
+  });
+  it('posts only trimmed question and returns the guarded Answer', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json(principal)).mockResolvedValueOnce(json(testAnswer));
+    const api = new ApiClient('https://api.example.test', fetcher); const controller = new AbortController();
+    const session = dashboardSession(await api.me(token.access_token, controller.signal));
+    await expect(session.chat('  What is the target?  ', signal())).resolves.toEqual(testAnswer);
+    expect(fetcher.mock.calls[1]?.[0]).toBe('https://api.example.test/api/v1/chat');
+    expect(fetcher.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ question: 'What is the target?' }));
+    expect(() => session.chat('😀'.repeat(501), signal())).toThrow(); expect(fetcher).toHaveBeenCalledTimes(2);
+    controller.abort();
+  });
+  it('preserves a safe provider-unavailable503 code without fabricating an answer', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json(principal)).mockResolvedValueOnce(json({ error: { code: 'PROVIDER_UNAVAILABLE', message: 'provider secret', trace_id: 'a'.repeat(32) } }, 503));
+    const controller = new AbortController(); const api = new ApiClient('https://api.example.test', fetcher);
+    const session = dashboardSession(await api.me(token.access_token, controller.signal));
+    await expect(session.chat('Question', signal())).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE', status: 503, message: 'The answer provider is unavailable. Retry when it is available.' }); controller.abort();
+  });
+  it('accepts only canonical private PDF endpoints and requested source identities', async () => {
+    expect(isDocumentPage(testPage)).toBe(true);
+    expect(isDocumentPage({ ...testPage, pdf_endpoint: 'https://public.example/private.pdf' })).toBe(false);
+    expect(isDocumentPage({ ...testPage, pdf_endpoint: '/api/v1/documents/HIDDEN/file' })).toBe(false);
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json(principal)).mockResolvedValueOnce(json({ ...testPage, page: 3 }));
+    const controller = new AbortController(); const api = new ApiClient('https://api.example.test', fetcher); const session = dashboardSession(await api.me(token.access_token, controller.signal));
+    await expect(session.page('SYNTHETIC', 2, signal())).rejects.toThrow('different source');
+    await expect(session.page('../HIDDEN', 2, signal())).rejects.toThrow('Invalid source'); expect(fetcher).toHaveBeenCalledTimes(2); controller.abort();
+  });
+  it('fetches PDF bytes with bearer headers and never follows source_url or token query strings', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json(principal)).mockResolvedValueOnce(new Response('%PDF-1.7\nsynthetic fixture', { headers: { 'Content-Type': 'application/pdf' } }));
+    const controller = new AbortController(); const session = dashboardSession(await new ApiClient('https://api.example.test', fetcher).me(token.access_token, controller.signal));
+    const blob = await session.pdf('SYNTHETIC', signal()); expect(blob.type).toBe('application/pdf');
+    expect(fetcher.mock.calls[1]?.[0]).toBe('https://api.example.test/api/v1/documents/SYNTHETIC/file');
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${token.access_token}`);
+    expect(fetcher.mock.calls[1]?.[1]).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'error' }); controller.abort();
+  });
+  it.each([['text/html', '%PDF-1.7'], ['application/pdf', '<html>secret</html>'], ['application/json', '{"secret":true}']])('rejects PDF media/signature failures', async (media: string, content: string) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json(principal)).mockResolvedValueOnce(new Response(content, { headers: { 'Content-Type': media } }));
+    const controller = new AbortController(); const session = dashboardSession(await new ApiClient('https://api.example.test', fetcher).me(token.access_token, controller.signal));
+    await expect(session.pdf('SYNTHETIC', signal())).rejects.toMatchObject({ kind: 'response' }); controller.abort();
   });
 });
 

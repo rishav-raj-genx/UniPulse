@@ -63,7 +63,7 @@ h2 { font-size: 28px; letter-spacing: -1px; line-height: 1.2; font-weight: 650; 
 .status-body { color: #50604e; margin-top: 5px; }
 .status-error { background: #faeee4; color: #883c22; border: 1px solid #dba98d; }
 .status-error .status-body { color: #883c22; }
-.text-button { background: transparent; border: 0; min-height: 44px; padding: 8px 0; text-decoration: underline; color: inherit; font-weight: 650; }
+.text-button { min-width: 44px; background: transparent; border: 0; min-height: 44px; padding: 8px 0; text-decoration: underline; color: inherit; font-weight: 650; }
 .service-list { margin: 0; font-size: 12px; }
 .service-list > div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid #d6d9ce; }
 .service-list dt { color: #52655e; }
@@ -141,3 +141,22 @@ h2 { font-size: 28px; letter-spacing: -1px; line-height: 1.2; font-weight: 650; 
   .form-grid, .window-form { grid-template-columns: minmax(0, 1fr); }
   .dashboard-card h2 { font-size: 25px; }
 }
+
+.chat-shell { max-width: 1000px; margin: 0 auto 48px; padding: 0 5%; }
+.chat-panel form > label { display: block; margin-block: 16px 8px; font-size: 13px; font-weight: 650; }
+.chat-panel textarea { width: 100%; min-height: 110px; resize: vertical; background: #fffefa; color: #183b39; border: 1px solid #81917f; border-radius: 8px; padding: 12px; font: inherit; font-size: 14px; }
+.chat-history { margin: 24px 0 0; padding: 0; list-style: none; }
+.chat-history article { border-top: 1px solid #d6dcd0; padding-block: 18px; overflow-wrap: anywhere; }
+.chat-history h3 { font-size: 15px; line-height: 1.7; }
+.answer-mode { font-size: 11px; color: #52655e; margin-block: 10px; font-weight: 650; }
+.answer-text, .source-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.9; }
+.literal-citation { display: inline; font-variant-numeric: tabular-nums; }
+.citation-button { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid #81917f; border-radius: 6px; padding: 6px 10px; margin: 2px 7px; background: #eaf0e4; color: #183b39; font-size: 11px; text-decoration: underline; }
+.citation-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: end; background: #112b28a6; overscroll-behavior: contain; }
+.citation-drawer { width: min(680px, 100%); height: 100dvh; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: #fffefa; color: #183b39; padding: 28px; box-shadow: -12px 0 40px #112b2826; }
+.citation-drawer h2 { font-size: 24px; }
+.citation-drawer h3 { margin-block: 24px 12px; font-size: 20px; overflow-wrap: anywhere; }
+.source-metadata { font-size: 12px; line-height: 1.8; color: #52655e; }
+.source-text { border-block: 1px solid #d6dcd0; padding-block: 20px; margin-top: 20px; }
+.private-pdf { display: block; width: 100%; height: min(65dvh, 540px); border: 1px solid #81917f; margin-top: 24px; background: white; }
+@media (max-width: 375px) { .citation-drawer { padding: 18px; } .citation-drawer .primary-button { width: 100%; } }

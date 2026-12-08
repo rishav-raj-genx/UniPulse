@@ -3,9 +3,11 @@ import type { ApiTokenResponse, Capabilities, LoginInput, PublicPrincipal } from
 import { isAttendanceList, isAttendanceResult, isAttendanceView, isCampusEvent, isConflictList, isCourseId, isDate, isOccurrenceList, isUuid } from './types.ts';
 import type { AttendanceInput, AttendanceResult, AttendanceUpdate, AttendanceView, CalendarDownload, CampusEvent, Conflict, EventCreate, EventTitleUpdate, Occurrence, ScheduleWindow } from './types.ts';
 import { calculateAttendance } from './attendance.ts';
+import { isAnswer, isDocumentId, isDocumentPage, normalizeQuestion } from './types.ts';
+import type { Answer, ChatQuestion, DocumentPage } from './types.ts';
 
 export type FailureKind = 'http' | 'network' | 'response' | 'configuration' | 'session' | 'storage' | 'cancelled';
-export type ErrorCode = 'invalid_token' | 'invalid_credentials' | 'role_disabled' | 'rate_limited' | 'request_failed';
+export type ErrorCode = 'invalid_token' | 'invalid_credentials' | 'role_disabled' | 'rate_limited' | 'PROVIDER_UNAVAILABLE' | 'request_failed';
 interface ErrorOptions {
   status?: number;
   code?: ErrorCode;
@@ -53,7 +55,7 @@ export function resolveApiOrigin(value: unknown, production: boolean): string {
 
 function errorCode(value: string): ErrorCode {
   switch (value) {
-    case 'invalid_token': case 'invalid_credentials': case 'role_disabled': case 'rate_limited': return value;
+    case 'invalid_token': case 'invalid_credentials': case 'role_disabled': case 'rate_limited': case 'PROVIDER_UNAVAILABLE': return value;
     default: return 'request_failed';
   }
 }
@@ -70,7 +72,8 @@ function httpError(status: number, body: unknown, retryHeader: string | null): A
     415: 'The server requires a JSON request.',
     422: 'Check the submitted fields and try again.',
     429: 'Too many requests. Wait before trying again.',
-    503: code === 'role_disabled' ? 'This staff login is disabled by the server.' : 'The service is temporarily unavailable. Try again.',
+    503: code === 'role_disabled' ? 'This staff login is disabled by the server.' : code === 'PROVIDER_UNAVAILABLE'
+      ? 'The answer provider is unavailable. Retry when it is available.' : 'The service is temporarily unavailable. Try again.',
   };
   const seconds = retryHeader !== null && /^\d+$/.test(retryHeader) ? Number(retryHeader) : NaN;
   return new ApiError('http', messages[status] ?? 'The server could not complete this request. Try again.', {
@@ -82,10 +85,10 @@ function httpError(status: number, body: unknown, retryHeader: string | null): A
 
 type ApiPath = '/auth/student' | '/auth/cr' | '/auth/faculty' | '/auth/me' | '/auth/logout' | '/capabilities' |
   '/attendance' | '/attendance/calculate' | `/attendance/${string}` | '/schedule' | `/schedule?${string}` |
-  `/schedule/${string}` | `/conflicts?${string}` | `/calendar.ics?${string}`;
+  `/schedule/${string}` | `/conflicts?${string}` | `/calendar.ics?${string}` | '/chat' | `/documents/${string}/pages/${string}`;
 interface RequestOptions {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; signal: AbortSignal; token?: string;
-  body?: LoginInput['payload'] | AttendanceInput | AttendanceUpdate | EventCreate | EventTitleUpdate;
+  body?: LoginInput['payload'] | AttendanceInput | AttendanceUpdate | EventCreate | EventTitleUpdate | ChatQuestion;
   expectedStatus?: 200 | 201 | 204;
 }
 
@@ -109,6 +112,9 @@ export interface DashboardSession {
   createEvent: (input: EventCreate, signal: AbortSignal) => Promise<CampusEvent>;
   renameEvent: (id: string, input: EventTitleUpdate, signal: AbortSignal) => Promise<CampusEvent>;
   deleteEvent: (id: string, version: number, signal: AbortSignal) => Promise<void>;
+  chat: (question: string, signal: AbortSignal) => Promise<Answer>;
+  page: (docId: string, page: number, signal: AbortSignal) => Promise<DocumentPage>;
+  pdf: (docId: string, signal: AbortSignal) => Promise<Blob>;
 }
 const sessions = new WeakMap<PublicPrincipal, DashboardSession>();
 
@@ -119,7 +125,7 @@ export function dashboardSession(principal: PublicPrincipal): DashboardSession {
 }
 
 export class ApiClient {
-  constructor(readonly origin: string, private readonly transport: typeof fetch = fetch) {}
+  constructor(readonly origin: string, private readonly transport: typeof fetch = fetch.bind(globalThis)) {}
 
   private async request<T>(path: ApiPath, guard: (value: unknown) => value is T, options: RequestOptions): Promise<T> {
     try {
@@ -135,7 +141,7 @@ export class ApiClient {
       const text = await response.text();
       options.signal.throwIfAborted();
       let body: unknown = null;
-      const limit = path.startsWith('/schedule') || path.startsWith('/conflicts') ? 8 * 1024 * 1024 : 65536;
+      const limit = path.startsWith('/schedule') || path.startsWith('/conflicts') || path.startsWith('/documents') ? 8 * 1024 * 1024 : path === '/chat' ? 1024 * 1024 : 65536;
       if (text.length > limit) throw new ApiError('response', 'The server returned an invalid response.');
       if (text) {
         try { body = JSON.parse(text); }
@@ -186,6 +192,14 @@ export class ApiClient {
         await this.request(`/schedule/${id}?expected_version=${String(version)}`, (value: unknown): value is null => value === null,
           { method: 'DELETE', expectedStatus: 204, ...authorized(child) });
       },
+      chat: (question, child) => this.request('/chat', isAnswer, { method: 'POST', body: { question: normalizeQuestion(question) }, ...authorized(child) }),
+      page: async (docId, page, child) => {
+        if (!isDocumentId(docId) || !Number.isSafeInteger(page) || page < 1 || page > 300) throw new ApiError('response', 'Invalid source reference.');
+        const source = await this.request(`/documents/${docId}/pages/${String(page)}`, isDocumentPage, { method: 'GET', ...authorized(child) });
+        if (source.doc_id !== docId || source.page !== page) throw new ApiError('response', 'The server returned a different source reference.');
+        return source;
+      },
+      pdf: (docId, child) => this.readPdf(docId, authorized(child)),
     };
     sessions.set(principal, session);
     signal.addEventListener('abort', () => { secret = null; sessions.delete(principal); }, { once: true });
@@ -249,6 +263,30 @@ export class ApiClient {
       if (auth.signal.aborted) throw new ApiError('cancelled', 'Request cancelled.');
       if (error instanceof ApiError) throw error;
       throw new ApiError('network', 'The calendar download could not be completed. Try again.');
+    }
+  }
+
+  private async readPdf(docId: string, auth: { token: string; signal: AbortSignal }): Promise<Blob> {
+    if (!isDocumentId(docId)) throw new ApiError('response', 'Invalid source reference.');
+    try {
+      auth.signal.throwIfAborted();
+      const response = await this.transport(`${this.origin}/api/v1/documents/${docId}/file`, {
+        headers: { Authorization: `Bearer ${auth.token}`, Accept: 'application/pdf' }, signal: auth.signal,
+        credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+      });
+      if (!response.ok) {
+        let body: unknown = null;
+        try { body = JSON.parse(await response.text()); } catch { body = null; }
+        throw httpError(response.status, body, response.headers.get('Retry-After'));
+      }
+      if (response.status !== 200 || !/^application\/pdf(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '')) throw new ApiError('response', 'The server did not return a private PDF.');
+      const bytes = await response.arrayBuffer(); auth.signal.throwIfAborted();
+      if (bytes.byteLength < 5 || bytes.byteLength > 20 * 1024 * 1024 || new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new ApiError('response', 'The server returned an invalid PDF.');
+      return new Blob([bytes], { type: 'application/pdf' });
+    } catch (error: unknown) {
+      if (auth.signal.aborted) throw new ApiError('cancelled', 'Request cancelled.');
+      if (error instanceof ApiError) throw error;
+      throw new ApiError('network', 'The private PDF could not be loaded. Try again.');
     }
   }
 }

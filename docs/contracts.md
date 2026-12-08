@@ -1214,3 +1214,200 @@ The65 Vitest cases cover config/secret exclusion, invalid response shapes, close
 Additional **real contract probe**: temporary Python Settings/SQLite and an owned loopback Uvicorn listener; Node24 imported the actual TypeScript ApiClient using `--experimental-transform-types`. For **student, CR and faculty**, actual Argon2id/JWT/session-backed login→me→capabilities→logout→revoked401 all passed through unmocked application routes. No remote generation/provider call was invoked; HTTP tests do not certify real cloud access. Ephemeral secrets stayed in process memory/environment, never CLI arguments/log output; server/DB/temp directory were removed. Built production assets were independently inspected for deliberately injected `VITE_UNUSED_SECRET` and `JWT_SECRET` canaries: both absent; sole configured HTTPS API origin present. Independent gzip level9 measurements: JS236526 raw/73281 compressed bytes, CSS9863 raw/3148 compressed bytes; Vite's displayed gzip values use its own compression settings. This is client/server contract proof, not a hosted-browser session test.
 
 Only the25 original allowlisted paths plus the explicitly approved workspace file changed/appeared; ignored build/dependency artifacts are generated locally. Backend source/tests/OpenAPI/old evidence/Python dependency files are unchanged. No staging, commit, push, deployment or live Telegram action. XERJ definition lookup could not reach localhost:9200; targeted named source reads used, no index/submission. Initial typed-lint/Jest-type/config-loader issues were fixed without disabling checks; native-loader warning was removed by explicit `.ts` imports. **Prompt4.2 local Gate: PASS; no required checks omitted. Next: Prompt4.3 only. Stop.**
+
+## Attendance, schedule and calendar dashboard — Prompt 4.3
+
+Completed **2026-12-07 (Asia/Kolkata)**; work began2026-12-06. Prerequisite4.2 PASS. Implemented only the thirteen Prompt4.3 owning files; no new dependency, auth system, backend DTO/route, fixture/formula change, cited-chat/source UI or deployment work. Evidence for this implementation lives in this section and the compact handoff because `docs/evidence/phase-4.md` is outside this prompt's exact modification list.
+
+### Implementation and authorization boundary
+
+| Requirement | Owning implementation / durable verification | Result |
+| --- | --- | --- |
+| P4-A continued typed/auth integration | `web/src/types.ts:65`, `web/src/api.ts:101`, `:162`; unchanged `web/src/auth.tsx`; `web/src/tests/dashboard.test.tsx` session/guard/401 cases | Closed runtime-checked attendance/event/conflict DTOs; timed/all-day discriminated unions; same verified principal and original auth AbortSignal; no caller identity/role override. Existing65 auth/API tests remain green. |
+| P4-B exact attendance/radar/simulator | `web/src/attendance.ts:21`, `:46`, `:60`; `components/AttendanceRadar.tsx:6`, `AttendanceSimulator.tsx:17`; `tests/attendance.test.ts`, attendance dashboard cases | All21 shared goldens match full objects locally and through actual REST;9450 independent integer-inequality cases; explicit versioned saves,409 reload/reapply, immediate scenarios/250ms server checks, cancellation/stale-result fencing. |
+| P4-C actual schedule/conflicts/ICS | `web/src/components/SchedulePanel.tsx:50`, `ConflictBanner.tsx:14`; `web/src/api.ts:218`; schedule/calendar dashboard cases and real probe below | Visible IST occurrences/all five conflict types, real event-detail anchors, provenance, bounded exclusive windows, authorized staff mutations, authenticated validated ICS with filename preservation/Blob cleanup. |
+| P4-F states/security evidence for this slice | `web/src/tests/dashboard.test.tsx`; exact gate ledger and two-start real client/backend probe | Logout during save/export, business401, server denials, malformed/coerced/extra fields, invalid values, no slider persistence/optimistic success, safe filenames and failure cleanup verified. Full Phase4 audit, hosted/browser/axe evidence and P4-D/P4-E completion remain later prompts. |
+
+**Session reuse without changing auth.tsx:** successful `ApiClient.me` associates the exact returned Principal object with a narrow DashboardSession in a WeakMap. That handle captures the already verified bearer and auth lifetime signal, never exposes the token, and combines that signal with each operation's AbortSignal. Abort nulls the captured token and removes the association; expired principals fail before request dispatch. A structurally identical unverified principal copy cannot create a handle. AuthProvider still owns issuance, `/me` verification, sessionStorage, expiry/logout/revocation; dashboard401 calls its existing logout. This association supplies request authorization/cancellation, not a second identity/session store.
+
+`App.tsx` offers **Open attendance & schedule** only after sign-in. Opening loads attendance/schedule/conflicts; closing unmounts/aborts the views. Principal-keyed mounting resets every dashboard field and snapshot on logout/role change. Signed-out and unopened shells make no business requests; no sessionStorage read or fabricated bearer was added. Dashboard content is inside the main landmark.
+
+### Exact arithmetic and explicit persistence
+
+Target percentage is parsed from its decimal spelling to BigInt thousandths; target fraction denominator is100000. Recovery uses the unchanged C4 denominator **1-target** via exact positive ceil division; safe absences use integer floor and margin exact ceiling. Current percentage alone rounds half-up to two display decimals. No binary float comparison controls a threshold. Reject nonfinite/negative/fractional/bool/over100000 counts, attended>held, target outside1–99.9 or precision>3; future attended increases both totals, future missed only held, with projected total<=100000. Zero held has null current percentage and zero integer outputs. `parseCounts` rejects blank/coerced editor input before any save.
+
+Saved course rows show actual held/attended/current/configured target/recovery/safe absences/margin and edit actions in an accessible table. The SVG uses only returned, measured courses and no polygon below three measured courses. Zero-held courses stay in the table. Numbered axes map to full course IDs in table order, avoiding clipped32-character labels; target/current polygons are distinguished by dashed/solid strokes. The table owns horizontal scrolling; no page overflow-hidden concealment or fake radar data. Attendance DTOs have no provenance/display-name field: counts are identified as entered by the user, while synthetic labels are reserved for server-provided event provenance.75% is labeled a configured starting target, never official eligibility policy.
+
+Save sends only base `{classes_held,classes_attended,min_required_pct,expected_version}` to the safe course-ID route;0 creates, returned version confirms success. Existing rows require explicit Edit. No optimistic success/table mutation occurs before a valid matching server response. A409 preserves the draft, disables save, fetches latest rows only when **Reload latest counts** is pressed, then requires **Reapply my edits**, review and another explicit Save. Reload/reapply never writes. Slider changes never enter the saved payload, including when Save is pressed while a future scenario is active. A mismatch in returned saved counts/calculation is visible and requires reload; no manufactured success.
+
+Scenario sliders cover0–100 future attended/missed classes, immediately apply the same exact pure calculator and never persist hypothetical totals. Every valid change cancels the previous250ms timer/request; an incrementing sequence plus session/request abort checks discard late responses even if transport ignores cancellation. Only combined base totals go to the existing `/attendance/calculate`; there is no invented scenario endpoint. Full returned results are compared to local results. A discrepancy remains visible without replacing the newer local preview or labeling it verified. Invalid/overbound scenarios are shown and do not dispatch validation.
+
+### Shared golden expected/actual parity
+
+`web/src/tests/attendance.test.ts` reads the **original shared JSON as raw text**, checks its shape, and executes all16 base +5 future cases. No fixture was copied or edited. The full eight-field objects (including target/status/version) are compared, not just rounded percentages. A separate real REST probe compared these same21 expected objects to both TypeScript and actual backend results. A read-only Node rerun after resume again matched all21.
+
+In the table, tuples are **(current %, status, recovery, safe absences, margin)**; `null` means no held classes. Actual column is the observed TypeScript result, also matched by the real REST result. Target/version remain exactly the fixture values and calculation_version1.
+
+| Shared case | Expected | Actual TypeScript / REST |
+| --- | --- | --- |
+| no_classes | null,no_classes,0,0,0 | null,no_classes,0,0,0 |
+| exact_75 | 75,met,0,0,0 | 75,met,0,0,0 |
+| below_75 | 72.5,below,4,0,-1 | 72.5,below,4,0,-1 |
+| above_75 | 80,met,0,2,2 | 80,met,0,2,2 |
+| zero_attended | 0,below,30,0,-8 | 0,below,30,0,-8 |
+| high_target_recovery | 0,below,999,0,-1 | 0,below,999,0,-1 |
+| minimum_target_met | 1,met,0,0,0 | 1,met,0,0,0 |
+| minimum_target_below | 0,below,1,0,-1 | 0,below,1,0,-1 |
+| maximum_target_met | 99.9,met,0,0,0 | 99.9,met,0,0,0 |
+| three_decimal_met | 33.33,met,0,0,0 | 33.33,met,0,0,0 |
+| three_decimal_below | 33.33,below,1,0,-1 | 33.33,below,1,0,-1 |
+| float_recovery_drift | 0,below,7,0,-6 | 0,below,7,0,-6 |
+| float_margin_drift | 28,met,0,0,0 | 28,met,0,0,0 |
+| float_absence_drift | 29.17,met,0,1,0 | 29.17,met,0,1,0 |
+| rounded_display_below | 75,below,4,0,-1 | 75,below,4,0,-1 |
+| maximum_recovery | 0,below,99900000,0,-99900 | 0,below,99900000,0,-99900 |
+| recovery_scenario | 75,met,0,0,0 | 75,met,0,0,0 |
+| mixed_future | 72.73,below,4,0,-1 | 72.73,below,4,0,-1 |
+| future_from_zero | 50,below,2,0,-1 | 50,below,2,0,-1 |
+| safe_missed_scenario | 76.19,met,0,0,0 | 76.19,met,0,0,0 |
+| excess_missed_scenario | 74.42,below,1,0,-1 | 74.42,below,1,0,-1 |
+
+An independent integer-inequality oracle covers held1–60, all attended0–held, and targets1/28/33.333/75/99.9 (**9450 combinations**). It proves recovery reaches target and one fewer fails; safe absences meet target and one more fails when currently met; status follows the unrounded inequality; required margin classes are independently counted. Additional invalid/huge inputs and mixed-future nonmutation checks pass.
+
+### Actual schedule, staff gates and calendar lifetime
+
+Schedule starts at today's **IST** calendar date with a seven-day exclusive end, not a hardcoded demo window. From/to/kind controls apply only on submit; calendar dates must be real and window1–366 days. Old window reads/exports are aborted; old completions cannot replace a new snapshot. All five conflict types are shown from backend data, with severity, IST overlap and provenance. Links target returned occurrence articles, scroll/focus those details, and expose the real description/source reference. Missing/changing targets explicitly request reload instead of inventing an event-detail GET route. All-day labels preserve start/exclusive end; holidays warn without changing counts or cancelling events. Synthetic seed dates remain2030 and visibly synthetic; an empty current-date schedule is valid.
+
+CR/faculty controls derive only from the verified principal. They create a manual timed event (explicit offset) or all-day event, rename an existing event with expected_version, or delete it after explicit confirmation/version check. Rename/delete identify that the whole recurring event is affected. The basic composer sends no owner/role/branch/semester/allowed_roles and cannot mark a new event official or choose a source audience. Existing recurrence/source/ACL metadata is preserved by the server when a title is edited. Student controls are absent; real server403/409/validation errors remain handled even when the UI offers a staff action. No UI-only authorization.
+
+One-click ICS fetch uses the verified bearer, no cookies/cache/redirects and the applied window. It requires200, `text/calendar` with optional UTF-8 charset, a safe supplied `.ics` filename (quoted/plain or UTF-8 filename*), valid UTF-8 VCALENDAR framing and a bounded body. Error JSON is parsed through the same sanitized HTTP-error mapping, never downloaded as a file. JSON schedule/conflict responses have an8MiB client cap; other JSON responses retain64KiB; ICS cap is8MiB. These are client safety limits, not new backend DTO limits. Version guards require JS-safe integers instead of silently rounding an unrepresentable server version.
+
+Blob URLs are created only after validation and active-session checks, used by a temporary download anchor, and revoked on the next task or immediately on session/unmount cleanup. If browser click fails, the anchor is removed and its Blob URL revoked in the failure path. Logout/window changes while export is pending suppress late file creation; save cancellation suppresses late UI success. Cancellation cannot recall an HTTP write already accepted by the server; reload is authoritative after ambiguous network completion.
+
+### Real client → server → SQLite / ICS evidence
+
+Executed a temporary **`uv run --no-sync python -`** harness, which started/stopped two owned loopback Uvicorn instances against one temporary SQLite DB and invoked Node24 with **`node --experimental-transform-types --disable-warning=ExperimentalWarning --input-type=module`**. Node imported actual `ApiClient`, `dashboardSession`, exact attendance functions and shared fixtures; application HTTP/DB/serializer/domain routes were **unmocked**. Private ephemeral JWT/passcode/session files stayed in the temporary process/directory; no secret CLI argument/log output, provider call or real user data. It used actual Argon2id faculty authorization and5 synthetic seeded events, then removed all owned server/DB/session/ICS artifacts.
+
+| Observed step | Expected and actual |
+| --- | --- |
+| First student saves PROBE_MATH | Actual SQLite **(held40,attended29,target"75",version1)**; returned recovery4 |
+| Repeat create with version0 | **409**, original row retained |
+| Independent second signed student lists attendance | **[]**, no cross-owner record |
+| All21 shared base/scenario checks | Entire TS result **and real REST result** equal each expected object |
+| Student event create | **403**; no event side effect |
+| Passcode-authorized faculty create→rename→delete | **201/version1 →200/version2 →204**; temporary event removed |
+| Actual schedule/conflicts2030-01-07→12 exclusive | **6 occurrences /3 conflicts**, including exam_lab and holiday_overlap |
+| Stop server; start fresh app/services on same DB | Same signed session verifies and reads **40/29/version1** |
+| Explicit edit after restart | Actual SQLite **(40,30,"75",2)**; current75/statusmet; stale version1 write **409** |
+| Two authorized downloads across restart | Filename **unipulse.ics**; independent Python **icalendar** parser reads **6 VEVENTs**, identical stable UID sets |
+| Timed/all-day parse-back | Timed DTSTART/DTEND UTC; example **2030-01-07T04:30:00+00:00**; exactly one all-day **2030-01-10 →2030-01-11 exclusive** |
+| Logout then reuse token | **204 then401** |
+
+Vitest's mocked-fetch cases separately prove UI states, save payloads, no optimistic update, explicit reload/reapply, new scenario result before a late old reply, abort-on-logout, protected401 cleanup, staff denial, anchor navigation, downloaded Blob contents/filename and successful/failing URL cleanup. Those fixture tokens are unit-test artifacts, not production fake auth. No hosted/real-browser screenshot, download-manager or axe claim is made; production browser journeys remain Prompt4.5.
+
+### Final gates, scope and stop
+
+All following successful commands exited0 after final source changes; no skip/xfail or disabled rule. Backend was unchanged; its required suite was rerun on resume. Production build uses explicit reserved HTTPS validation origin **https://api.unipulse.invalid**, not a deployed API; set the real HTTPS origin before publishing. Dependencies/versions/lock remain exactly the4.2 pins.
+
+| Exact command | Actual final result |
+| --- | --- |
+| `pnpm --dir web lint` | PASS,0 warnings |
+| `pnpm --dir web typecheck` | PASS, both strict no-emit projects |
+| `pnpm --dir web test` | **4 files /153 passed in2.79s**, including47 attendance and41 dashboard cases plus65 unchanged API/auth cases |
+| `pnpm --dir web build` | PASS; **26 modules**, **123ms** Vite build; JS270.52kB/gzip82.99kB; CSS15.52kB/gzip4.48kB |
+| `uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/test_attendance.py tests/test_schedule.py tests/test_calendar.py tests/test_api.py` | **357 passed in14.09s**, no skips |
+| `git diff --check` | PASS; direct13-path original-baseline content/allowlist/whitespace check also PASS |
+
+Independent gzip level9 measurements: JS **270522 raw /81983 compressed bytes**, CSS **15529 raw /4468 compressed bytes**. These are current bundle measurements, not the later full browser/performance/bundle-script gate. No network-speed or overall Phase4 production-readiness claim.
+
+The final verification command was initially not executed because automatic approval review reported the workspace was out of credits. After the user's continue instruction, the same approved checks executed and passed; no approval bypass or omitted gate. During the pause, a checkpoint observed on resume moved main/local origin/main to **1ecc64d29793ce7b661aeaff413d4e28c2547652**, divergence0/0, containing the eleven source/test files already implemented. No commit/push was performed by this agent. Against the original start inventory, exactly **6 existing files changed +7 files added =13 allowed paths**; backend/tests/OpenAPI/old evidence/auth.tsx/package/lock/workspace/env files remained byte-identical. The resumed final Git diff contains only the two documentation updates because source/test work is already in that checkpoint. Temporary inventory removed; handoff<=120 lines. XERJ lookup remained unavailable; targeted named dependencies were read without indexing/submission.
+
+**Prompt4.3 Gate: PASS. Required checks not executed: none. P4-B/P4-C behavior verified within local unit and real client/server scope; full Phase4 completion/P4-D/P4-E browser audit pending. Next: Prompt4.4 only. Stop.**
+
+## Cited chat and authorized source drawer — Prompt 4.4
+
+Date: **2026-12-07 (Asia/Kolkata)**. Prerequisite4.3 PASS. Implemented only the eleven4.4 owning files. The earlier interrupted4.5 request produced no scaffold; Playwright/bundle-checker/deployment work remains4.5 onward. `docs/evidence/phase-4.md` is unchanged because this prompt permits evidence updates only here and in the handoff. Existing uncommitted4.3 documentation was preserved.
+
+### Actual DTOs, error and session contracts
+
+`web/src/types.ts` mirrors the actual OpenAPI/RAG Answer/Citation/DocumentPage shapes with closed-key runtime guards. Answer keeps text/citations/mode/provider/model/cache_hit/corpus_generation/degraded_reason/trace_id; mode is generated/extractive/abstained. Generated output uses the shared service's Gemini/Groq provider union and a model string; extractive/abstained require null provider/model. Citation carries safe doc/chunk IDs, physical page1–300, positive document_version, title and bounded excerpt. All seventeen backend DegradedReason values are recognized; unknown values/extra fields/coercion/unsafe integers fail closed.
+
+The only abstained text is the complete exact `Not specified in indexed circulars.` with no citations. Other modes require typed citations and exact literal tags that match doc/page objects; duplicate chunk IDs, mixed versions of one document, wrong/unmatched/malformed tags, missing citation tags and partial abstention fail the wire guard. This is a defensive membership/shape check, **not a duplicate L1 sentence grammar or semantic truth checker**. The authoritative backend checker and active-role/version authorization remain unchanged. Hostile provider/source text in rendering tests is text-only evidence, not a claim that the backend L1 accepts HTML grammar.
+
+DocumentPage remains `{doc_id,page,document_version,title,text,provenance,source_url,pdf_endpoint}`. Guarded identity must equal the requested doc/page; `pdf_endpoint` must equal the canonical private route for that safe ID. `source_url` is metadata only and is never followed or used as a fallback. The authenticated DashboardSession now exposes `chat(question,signal)`, `page(docId,page,signal)` and `pdf(docId,signal)` using the same verified bearer/auth lifetime signal. AuthProvider/auth.tsx is unchanged. No second credential/session store, token URL, client-selected role or unverified owner/filter/provider input.
+
+API requests use actual POST `/api/v1/chat` with `{question}` only, GET `/api/v1/documents/{doc_id}/pages/{page}`, and GET `/api/v1/documents/{doc_id}/file`. JSON starts unknown and is checked; success requires the actual200 schema/media. Chat JSON has a1MiB client text limit; page JSON8MiB; private PDF20MiB with `application/pdf` and `%PDF-` signature. PDF bytes are returned as a Blob only after abort checks. Credentials remain headers-only, cookies omitted, private cache disabled, redirects refused. Error responses remain sanitized `{error:{code,message,trace_id}}`; HTTP503 `PROVIDER_UNAVAILABLE` is now an allowlisted code with a distinct local message, never raw provider exception text. Other503/network/429/401/source404 failures stay explicit and never create local answers.
+
+Question trimming matches Python `str.strip` whitespace, including NEL/U+001C–001F and excluding BOM. The trimmed count uses Unicode code points;500 emoji are500, not1000 UTF-16 code units. Blank,501-point and malformed-surrogate input is rejected before POST; textarea has no misleading UTF-16 maxlength. The server independently validates the same1–500 boundary.
+
+### Chat state, lazy views and safe citation rendering
+
+`web/src/App.tsx` adds **Open cited chat** only for a verified session, with no default `/chat` call. Opening the view still sends no question. React.lazy/Suspense dynamically imports ChatPanel; ChatPanel lazily imports CitationDrawer only after a source action. `StatusPanel.tsx` adds a safe ViewBoundary with an explicit retry factory and disabled action support, without exposing chunk/exception payloads. Closing the chat unmounts its private state. Principal-keyed mounting and the original session signal clear/abort on auth changes.
+
+`web/src/components/ChatPanel.tsx` owns a maximum of **ten successful question/answer turns in memory**, one editable draft, one in-flight request and one retry question. Nothing is saved to localStorage/sessionStorage beyond the preexisting auth token. Submit trims/checks input and performs the real API call; pending state exposes Cancel. Cancellation invalidates its sequence and keeps the draft; late replies cannot add history. Errors add no answer and do not fake an abstention/extractive result. Retry is explicit. A valid Retry-After429 produces a clock-based countdown, disables sending/retry until expiry and **never auto-resends**. Missing/invalid Retry-After does not invent a delay. Chat401 clears history and uses existing logout.
+
+Mode copy distinguishes exact abstention, source excerpts, generated provider, degraded service and provider-unavailable errors. Cache-hit copy explicitly says the reused result is **not fresh official verification**. Answer/question/source/title strings are ordinary React text; no HTML/Markdown renderer or dangerouslySetInnerHTML. Literal `[DOC:p.X]` tags remain text, with separate keyboard buttons linked only to matching typed citation objects. Multiple tags get separate actions. No uncited campus-policy helper claims are supplied by the client.
+
+### Drawer authorization, focus and Blob lifetime
+
+`web/src/components/CitationDrawer.tsx` portals one aria-modal dialog outside the app root, marks existing body siblings inert, focuses its close control and traps Tab/ShiftTab. Escape closes; cleanup restores the opener when it still exists, otherwise safely focuses main. Inert attributes are restored to their original values. Focus moved outside is recaptured. A reproduced regression initially left focus on body when Recheck removed its focused button: the source/PDF recheck now focuses the persistent close control **before** replacing content, with aria-busy. Its permanent test failed before repair, then passed. Source/PDF errors remain focused inside the dialog.
+
+Opening/rechecking a citation fetches a newly authorized page and requires its document_version to equal the answer's typed citation. A404 reports source unavailable without differentiating hidden from deleted; a changed version requests a new answer instead of presenting a replacement as support for old text. Both invalidate complete history answers referencing that document, preventing observed stale private excerpts from continuing to render. The viewer never presents citation excerpt/title as a substitute for a failed authorized page. Visibility return rechecks the current source; selecting a different doc/page/version mounts a fresh drawer.
+
+Open private PDF rechecks page identity/version, fetches the private PDF with bearer, and rechecks metadata **again after bytes arrive** before creating a Blob URL. MIME/signature/status errors, ACL404 and replacement races create no viewer or public fallback. The controlled iframe uses only `blob:…#page=X`, not an API/remote URL or bearer query. PDF Blob URLs are revoked on close, recheck/replacement, auth abort and unmount; pending requests cannot create a late private frame. Source revalidation clears an old frame before requesting new data. The latest page text/title/provenance/version is shown only after fresh checks.
+
+CSS retains system fonts, visible44px controls, prewrapped inert text, responsive source panel width<=viewport,100dvh height/internal scrolling, a bounded PDF frame and reduced-motion behavior. No overflow-hidden concealment. Unit keyboard/focus/inert tests are not full rendered-browser/assistive-technology/PDF-viewer proof; those journeys remain4.5. No push-revocation or ability to recall already viewed/exported bytes is claimed; checks occur on open/recheck/visibility/PDF access, using the server's actual APIs.
+
+### Durable tests and exact final gates
+
+Added **24 API contract cases +39 chat/drawer/boundary cases**; all153 earlier API/auth/attendance/dashboard cases still execute. Cases include exact abstention, invalid/unmatched/multiple tags, wrong versions, hostile text,500/501 emoji, Python whitespace/surrogates, bounded memory history, no mount-time requests, cancel/late replies, explicit retry,503/provider unavailable/network/429 countdown,401 cleanup, hidden/deleted/reingested source, public URL rejection, real role transitions during fetch, safe PDF MIME/signature and Blob ownership, focus trap/restore/lost-trigger/recheck and lazy-view failure.
+
+| Exact command | Actual final result |
+| --- | --- |
+| `pnpm --dir web lint` | PASS,0 warnings |
+| `pnpm --dir web typecheck` | PASS, both strict no-emit projects |
+| `pnpm --dir web test` | **5 files /216 passed in18.81s**, no full-suite skips |
+| `pnpm --dir web build` | PASS with explicit HTTPS validation origin; **29 modules /99ms** Vite build; actual split chunks below |
+| `uv run --no-sync pytest --disable-socket --allow-unix-socket -q tests/test_citations.py tests/test_rag.py tests/test_api.py` | **216 passed in15.68s**, unchanged backend, no skips |
+| `git diff --check` | PASS, plus original4.4-baseline eleven-path hash/whitespace check |
+
+Focused reproduction command: `pnpm --dir web test src/tests/chat.test.tsx -t 'keeps focus inside'` initially **1 failed /38 selector-skipped** (focus on body); after repair **1 passed /38 selector-skipped in1.36s**. Every selected-out case ran in the unfiltered final216-case suite. No test/rule/contract was weakened.
+
+Production build uses the established reserved **https://api.unipulse.invalid** origin only for build validation, not an existing hosted API; deployment must provide its real HTTPS origin. Manifest verifies **entry → dynamic ChatPanel → dynamic CitationDrawer**, with neither lazy view in the entry's static imports. Vite reports entry278.44kB/gzip85.52kB, chat6.15kB/gzip2.60kB, drawer5.82kB/gzip2.19kB, CSS17.32kB/gzip4.86kB. Independent gzip level9 raw/compressed bytes: entry278445/84449, chat6156/2605, drawer5828/2195, CSS17322/4849. This proves actual lazy code splitting and current local sizes, not the later4.5 formal budget/browser/speed gate. No package, lock or Vite configuration changed.
+
+### Real local citation/auth/cache/document proof
+
+Exact temporary harness command: **`uv run --no-sync python /tmp/unipulse-p44-real-probe.py`**. It started one owned loopback Uvicorn application with actual ApiServices/SQLite, pinned real cached local embeddings, real ReportLab PDFs and trusted local ingestion; Node24 imported the actual TypeScript ApiClient/DashboardSession with `--experimental-transform-types --input-type=module`. Application routes/domain/storage were unmocked. Three actual signed identities were issued: two independent students and one Argon2id-authorized faculty. Remote AI/Telegram were disabled; no live provider/free-tier claim.
+
+| Stage | Actual assertions/readback |
+| --- | --- |
+| Initial public two-page/private faculty-only corpus | Real extractive **73%**, student miss→hit, authorized physical page2/PDF; faculty-only page/PDF **404** for student; faculty sees **91-day** private source; second student misses its own cache and sees no private91-day evidence |
+| Unicode boundary | Actual frontend client sends **500 emoji** after server-compatible trimming and receives200; independent direct **501-emoji HTTP request gets422** |
+| Independent PDF parse | Actual authenticated downloaded PDF has **2 physical pages**,73% on page2, verified by pypdf |
+| ACL-only replacement | Public doc becomes faculty-only **version2**; old student page/PDF404, old cache invalidated, exact whole-answer abstention/no citations; faculty can read version2 |
+| Content+ACL replacement | Public **version3**, physical page2 now **83%**; real answer cache miss,83% present/old73% absent, citations only current version3 |
+| Delete | Student page/PDF404, exact abstention; real logout204 then token reuse401 |
+
+Actual `(corpus generation,documents,chunks,response_cache)` SQLite snapshots after those stages: **initial(2,2,3,4)** (includes the successful emoji query), **hidden(3,2,3,0)**, **replaced(4,2,3,1)**, **deleted(5,1,1,0)**. These are observed database rows, not fixture-only cache flags. Before the final successful run, temporary harness-only synthetic-label and injected-stage variable errors were corrected; no application/backend requirement was bypassed or altered. The final four-stage/Unicode probe passed. Its server, DB, synthetic corpus, private ephemeral token/PDF files and harness were removed; no real operator secrets were printed or used for live provider calls.
+
+### Scope and stop
+
+Baseline main/local origin/main remains **1ecc64d29793ce7b661aeaff413d4e28c2547652**; no fetch/staging/commit/push/deployment. Direct comparison against the start inventory confirms exactly **8 existing files changed +3 new files =11 allowed paths**. Auth, attendance/schedule implementation/tests, backend/OpenAPI/old phase evidence, packages/locks/workspace/env files remain byte-identical. The prior4.3 uncommitted docs were retained. Handoff<=120 lines; temporary inventory removed. XERJ was unavailable, so only named direct dependencies were read without indexing/submission.
+
+**Prompt4.4 local Gate: PASS. P4-D typed cited chat/source behavior verified in unit and real client/server scope. Required checks not executed: none. Full Phase4 completion, hosted/browser/axe/native-PDF journeys and production readiness remain unverified. Next: Prompt4.5 only. Stop.**
+
+## Audited Phase 4 browser boundary — Prompt 4.6
+
+**Local Phase4 PASS** is grounded in [the final evidence matrix, commands,21-row parity and artifacts](evidence/phase-4.md#phase-4-final-audit--prompt-46-2026-12-07-asiakolkata). Historical4.4 unit/Node probes missed Chromium's native-fetch receiver rule; `ApiClient` now binds its default transport to globalThis. The existing issuer→/auth/me→capabilities/sessionStorage/auth-signal authority is unchanged. No API schema, backend field, endpoint, formula, synthetic golden fixture or policy meaning was amended. Numeric attendance targets remain numeric JSON, even though SQLite stores decimal text internally.
+
+The production SPA has one `/` entry, with explicit attendance/schedule and lazy cited-chat sections; sources are a second lazy portal view, conflict links focus actual occurrence anchors, and private PDFs use only authorized Blob URLs with physical-page fragments. No React Router, chart/icon/design/font dependency or placeholder role/provider integration was added. All23 direct package declarations have actual runtime/import/tool/type/required-peer consumers; existing package versions/lockfiles are unchanged during the final audit. Strict frontend lint/typecheck covers all application/test/config/E2E sources; there are no explicit/implicit TypeScript any escape hatches, debug logs, TODO controls, raw HTML rendering or persisted passcodes. localStorage appears only in test cleanup/negative assertions; `AbortSignal.any` is cancellation composition, not a type escape.
+
+Playwright owns a temporary random-secret/Argon2id/SQLite/synthetic-corpus harness in tests/conftest.py, actual local weights, a real loopback Uvicorn backend and a production TLS Vite preview; remoteAI/Telegram are disabled. Reset/inspection/expired-token/ACL-ingest/independent download parsers operate out of band for test setup/evidence, never as product REST replacements. No application route is stubbed. Test metadata records actual browser/hardware/network configuration and safe business-state rows; generated credentials never enter report attachments or built assets. Blob-viewer cancellation and intentional logout cancellation require explicitly registered exact paths; unexpected HTTP/page/console/network/external traffic fails the suite.
+
+Current evidence: **1335 Python ordinary +1 official MCP TCP +2 real offline-model integration;217 frontend unit;14 real-browser journeys**, all passing. The browser verifies native signed student/staff flows, protected owner/role isolation, persisted versioned saves with409/reload/reapply, exact local sliders checked against REST, both radar fallback and3-course SVG, IST synthetic conflicts, parsed actual ICS/PDF bytes, public/faculty source/cache isolation, ACL narrowing/invalidation/abstention, inert hostile strings, role/logout cancellation and revoked/expired/forged tokens. All21 shared full golden objects match TypeScript and real REST; Python independent integer/Decimal oracles pass. Provider/degradation/503/network/429/code-point/MIME/stale-request edge cases additionally retain component and real backend-service/API unit evidence; those fixtures are not described as live cloud or browser provider verification.
+
+At320/375/768/1440 widths, native keyboard/44px controls/inert dialog/focus restoration/reduced motion/no page horizontal overflow and13 axe analyses pass;12 actual dashboard/radar/source screenshots were inspected. A wide data table scrolls inside its labeled keyboard-focusable region. This is focused local review plus automation, not complete assistive-technology/cross-browser certification. Preview HTML revalidates; real hashed assets are immutable; private API/PDF responses retain backend private,no-store. Production deployment/headers/CSP/hosted HTTPS/CDN/persistence remain Phase5 work; no deployment files were created.
+
+Final emitted raw/gzip9 bytes: **initial JS278468/84518; chat6156/2601; source drawer5828/2194; CSS17337/4832**. The manifest contains genuine entry→chat→drawer dynamic edges; C9 limits remain184320 combined initial JS,163840 each lazy chunk,40960 combined CSS. Actual local restored-session production navigation→usable dashboard measured **91.157ms** (one observation, limit3000ms) and open-dashboard click→usable **70.777ms** on AppleM2/8cores/16GiB/macOSDarwin25.6.0/headlessChromium159.0.8154.6, serial worker/unthrottled loopbackTLS/warmed local weights. The default current-IST window has no2030 demo events; the later explicit demo window is independently verified. No cold/remote/percentile/global-speed claim.
+
+Final artifacts are ignored: web/playwright-report/{index.html,results.json,phase-4-audit.json}; web/test-results contains the12 width-specific PNGs and actual parsed .ics/.pdf files. All owned servers/tempDBs/secrets/certificates/corpus originals are cleaned up. Live cloud/free eligibility/native TraceGuard/modern official-client TCP/hosted/container/remoteCI remain unverified; official corpus remains empty. This local phase gate permits **fresh-chat Prompt5.1 only**, not a public release or deployment.
